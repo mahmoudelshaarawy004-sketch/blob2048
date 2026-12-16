@@ -1,7 +1,7 @@
 {
   "name": "بلوب 2048",
   "short_name": "بلوب 2048",
-  "description": "لعبة دمج الفقاعات: نزّل الفقاعة، ولما رقمين زي بعض يلمسوا بيتحوّلوا لرقم أكبر.",
+  "description": "لعبة دمج الفقاعات: اسحب للتصويب وسيب الفقاعة تطير، ولما رقمين زي بعض يلمسوا بيتحوّلوا لرقم أكبر.",
   "lang": "ar",
   "dir": "rtl",
   "start_url": "./",
@@ -11,7 +11,17 @@
   "background_color": "#08080b",
   "theme_color": "#08080b",
   "icons": [
-    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
-    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "maskable" }
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "maskable"
+    }
   ]
 }
