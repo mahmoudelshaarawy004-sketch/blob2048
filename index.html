@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#08080b">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="description" content="بلوب 2048 — لعبة دمج الفقاعات: نزّل الفقاعة، ولما رقمين زي بعض يلمسوا بيتحوّلوا لرقم أكبر.">
+<title>بلوب 2048</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.svg">
+<style>
+  :root{
+    --bg:#08080b;
+    --panel:#15161c;
+    --panel2:#1d1f27;
+    --ink:#f4f5f8;
+    --muted:#9aa0ad;
+    --accent:#fff04a;
+    --radius:20px;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{height:100%;margin:0}
+  body{
+    background:radial-gradient(120% 80% at 50% 0%, #16181f 0%, #08080b 60%);
+    color:var(--ink);
+    font-family:"Segoe UI","Noto Kufi Arabic","Cairo",system-ui,Tahoma,sans-serif;
+    overflow:hidden;overscroll-behavior:none;touch-action:manipulation;
+    display:flex;justify-content:center;
+    padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
+  .wrap{
+    width:100%;max-width:560px;min-width:0;height:100dvh;height:100vh;
+    display:flex;flex-direction:column;gap:8px;
+    padding:10px 12px 12px;
+  }
+  /* الهيدر */
+  .hud{display:flex;align-items:center;gap:8px;flex:0 0 auto}
+  .stat{
+    background:var(--panel);border:1px solid #23252e;border-radius:14px;
+    padding:7px 12px;display:flex;flex-direction:column;gap:1px;min-width:74px;
+  }
+  .stat .k{font-size:11px;color:var(--muted);letter-spacing:.2px}
+  .stat .v{font-size:19px;font-weight:800;font-variant-numeric:tabular-nums}
+  .next{
+    margin-inline-start:auto;display:flex;align-items:center;gap:8px;
+    background:var(--panel);border:1px solid #23252e;border-radius:14px;padding:6px 10px;
+  }
+  .next .k{font-size:11px;color:var(--muted)}
+  #nextVal{
+    width:34px;height:34px;border-radius:50%;
+    display:grid;place-items:center;font-weight:900;font-size:15px;
+    color:#0a0a0a;background:#fff04a;transition:background .15s;
+  }
+  /* الملعب */
+  #stage{flex:1 1 auto;position:relative;min-height:0;min-width:0;overflow:hidden}
+  #c{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:block;border-radius:18px;touch-action:none;box-shadow:0 18px 50px rgba(0,0,0,.55);max-width:100%;max-height:100%}
+  /* الشريط السفلي */
+  .bar{display:flex;gap:8px;flex:0 0 auto}
+  button{
+    font-family:inherit;font-size:14px;font-weight:700;color:var(--ink);
+    background:var(--panel2);border:1px solid #2a2d38;border-radius:14px;
+    padding:11px 14px;cursor:pointer;transition:transform .08s, background .15s;
+  }
+  button:active{transform:scale(.97);background:#262936}
+  button.primary{background:var(--accent);color:#141414;border-color:#fff04a}
+  button.ghost{background:transparent}
+  .bar button{flex:1}
+  /* الشاشات */
+  .overlay{
+    position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
+    width:var(--cw,100%);height:var(--ch,100%);
+    display:none;place-items:center;
+    background:rgba(6,6,9,.82);backdrop-filter:blur(6px);border-radius:18px;
+    padding:18px;text-align:center;
+  }
+  .overlay.on{display:grid}
+  .card{max-width:400px;display:flex;flex-direction:column;gap:12px;align-items:center}
+  .card h1{font-size:26px;margin:0;font-weight:900;letter-spacing:.2px}
+  .card h2{font-size:22px;margin:0;font-weight:900}
+  .card p{margin:0;font-size:14px;line-height:1.75;color:#c9ccd6}
+  .rules{text-align:right;font-size:13.5px;line-height:1.9;color:#c9ccd6;margin:0;padding-inline-start:18px}
+  .rules b{color:#fff}
+  .chain{display:flex;flex-wrap:wrap;gap:5px;justify-content:center;margin-top:2px}
+  .chain span{
+    font-size:11px;font-weight:800;color:#0a0a0a;border-radius:8px;padding:3px 6px;
+  }
+  .big{font-size:34px;font-weight:900;color:var(--accent);font-variant-numeric:tabular-nums}
+  .row{display:flex;gap:10px;width:100%}
+  .row button{flex:1}
+  .hint{font-size:12px;color:var(--muted)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hud">
+    <div class="stat"><span class="k">النقاط</span><span class="v" id="score">0</span></div>
+    <div class="stat"><span class="k">الأفضل</span><span class="v" id="best">0</span></div>
+    <div class="stat"><span class="k">الأكبر</span><span class="v" id="biggest">1</span></div>
+    <div class="next"><span class="k">التالي</span><span id="nextVal">1</span></div>
+  </div>
+
+  <div id="stage">
+    <canvas id="c" width="750" height="1050"></canvas>
+
+    <div class="overlay on" id="intro">
+      <div class="card">
+        <h1>بلوب 2048</h1>
+        <p>نزّل الفقاعة من فوق، ولما فقاعتين بنفس الرقم يلمسوا بيتحوّلوا لفقاعة واحدة بالرقم المضاعف.</p>
+        <ul class="rules">
+          <li>اسحب يمين أو شمال، وسيب الفقاعة تنزل.</li>
+          <li>كل دمج بيضيف الرقم الجديد للنقاط.</li>
+          <li>لو فقاعة عدّت الخط الأحمر وفضلت فوقه ثانيتين، الجولة تخلص.</li>
+          <li>الهدف <b>2048</b>، وتقدر تكمّل لحد <b>8192</b> لو اللوحة ساعدتك.</li>
+        </ul>
+        <div class="chain" id="chain"></div>
+        <div class="row">
+          <button class="primary" id="startBtn">ابدأ اللعب</button>
+        </div>
+        <span class="hint">على الكمبيوتر: الأسهم للتحريك، ومسافة للنزول</span>
+      </div>
+    </div>
+
+    <div class="overlay" id="paused">
+      <div class="card">
+        <h2>اللعبة متوقفة</h2>
+        <div class="row">
+          <button class="primary" id="resumeBtn">استمرار</button>
+          <button id="restartBtn">من جديد</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="overlay" id="over">
+      <div class="card">
+        <h2>خلصت الجولة</h2>
+        <p>الفقاعة عدّت الخط الأحمر وفضلت فوقه.</p>
+        <div class="big" id="overScore">0</div>
+        <p class="hint">أفضل نتيجة: <span id="overBest">0</span></p>
+        <div class="row">
+          <button class="primary" id="againBtn">من جديد</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="bar">
+    <button id="pauseBtn">توقف</button>
+    <button id="muteBtn" class="ghost">الصوت شغال</button>
+  </div>
+</div>
+
+<script src="app.js"></script>
+<script>
+  (function () {
+    var colors = {1:'#e13b2b',2:'#fff04a',4:'#63f04a',8:'#35e0e8',16:'#00a878',32:'#8f3fdc',64:'#f52aa0',128:'#f26420',256:'#d8f52a',512:'#28e02e',1024:'#4fe3ff',2048:'#2a43f5',4096:'#d425f4',8192:'#f52a68'};
+    var box = document.getElementById('chain');
+    [1,2,4,8,16,32,64,128,256,512,1024,2048,4096,8192].forEach(function (v) {
+      var s = document.createElement('span');
+      s.textContent = v;
+      s.style.background = colors[v] || '#888';
+      box.appendChild(s);
+    });
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', function () {
+        navigator.serviceWorker.register('sw.js').catch(function () {});
+      });
+    }
+  })();
+</script>
+</body>
+</html>
