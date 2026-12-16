@@ -12,7 +12,7 @@
   var DANGER_Y = 21;               // "keep below" line
   var HOLDER = { x: VW / 2, y: 10.6 };
   var GRAVITY = 92;
-  var REST = 0.30, FRICTION = 0.20;
+  var REST = 0.36, FRICTION = 0.18;
   var MAX_DRAG = 32, MIN_DRAG = 2.2;
   var MIN_SPEED = 46, MAX_SPEED = 172;
   var R1 = 5.4, REXP = 0.154, MAXV = 8192;
@@ -68,7 +68,10 @@
     var b = {
       id: this.nextId++, x: x, y: y, vx: vx || 0, vy: vy || 0,
       r: radiusFor(v), v: v, seed: this.rng() * 1000, born: this.time,
-      age: 0, squash: 0, pop: 0, dead: false, sleep: 0, merged: false
+      age: 0, dead: false, sleep: 0,
+      sq: 0, sqv: 0, sqAxis: -Math.PI / 2,
+      pop: 0, popv: 0,
+      ox: x, oy: y
     };
     this.blobs.push(b);
     if (v > this.maxValue) this.maxValue = v;
@@ -101,15 +104,24 @@
     this.time += dt;
     var blobs = this.blobs, i, j, b;
 
+    var K_SQ = 300, C_SQ = 8.5;
     for (i = 0; i < blobs.length; i++) {
       b = blobs[i];
       b.age += dt;
-      if (b.pop > 0) b.pop = Math.max(0, b.pop - dt * 3.2);
+      b.ox = b.x; b.oy = b.y;
       b.vy += GRAVITY * dt;
-      b.vx *= (1 - 0.6 * dt);
+      b.vx *= (1 - 0.55 * dt);
       b.x += b.vx * dt;
       b.y += b.vy * dt;
-      b.squash += (Math.min(0.16, Math.hypot(b.vx, b.vy) / 320) - b.squash) * Math.min(1, dt * 16);
+      b.sqv += (-K_SQ * b.sq - C_SQ * b.sqv) * dt;
+      b.sq += b.sqv * dt;
+      if (b.sq < -0.34) { b.sq = -0.34; if (b.sqv < 0) b.sqv = -b.sqv * 0.35; }
+      if (b.sq > 0.42) { b.sq = 0.42; if (b.sqv > 0) b.sqv = -b.sqv * 0.35; }
+      b.popv += (-260 * b.pop - 13 * b.popv) * dt;
+      b.pop += b.popv * dt;
+      if (b.pop < -0.06) { b.pop = -0.06; b.popv = 0; }
+      var spd = Math.hypot(b.vx, b.vy);
+      if (spd > 55 && b.sq < 0.05) b.sqAxis = Math.atan2(b.vy, b.vx);
     }
 
     var iters = 5;
@@ -128,7 +140,7 @@
         var c = blobs[j];
         if (c.dead || c.v !== a.v) continue;
         var dist = Math.hypot(c.x - a.x, c.y - a.y);
-        if (dist < (a.r + c.r) * 1.03) { this.merge(a, c); break; }
+        if (dist < a.r + c.r + 1.3) { this.merge(a, c); break; }
       }
     }
 
@@ -168,19 +180,20 @@
       var tvx = rvx - vn * nx, tvy = rvy - vn * ny;
       a.vx += tvx * FRICTION * (mb / tm); a.vy += tvy * FRICTION * (mb / tm);
       b.vx -= tvx * FRICTION * (ma / tm); b.vy -= tvy * FRICTION * (ma / tm);
-      if (first && -vn > 45) {
-        a.squash = Math.min(0.20, a.squash + 0.10);
-        b.squash = Math.min(0.20, b.squash + 0.10);
+      if (first && -vn > 26) {
+        var imp = Math.min(0.30, -vn / 280);
+        a.sqv += imp * 21; a.sqAxis = Math.atan2(-ny, -nx);
+        b.sqv += imp * 21; b.sqAxis = Math.atan2(ny, nx);
       }
     }
   };
 
   World.prototype.walls = function (b) {
     var L = WALL + b.r, R = VW - WALL - b.r, F = VH - WALL - b.r;
-    if (b.x < L) { b.x = L; if (b.vx < 0) { if (b.vx < -22) b.squash = Math.min(0.20, b.squash + 0.08); b.vx = -b.vx * REST; } }
-    if (b.x > R) { b.x = R; if (b.vx > 0) { if (b.vx > 22) b.squash = Math.min(0.20, b.squash + 0.08); b.vx = -b.vx * REST; } }
-    if (b.y > F) { b.y = F; if (b.vy > 0) { if (b.vy > 22) b.squash = Math.min(0.20, b.squash + 0.10); b.vy = -b.vy * REST; } b.vx *= 0.94; }
-    if (b.y < WALL + b.r) { b.y = WALL + b.r; if (b.vy < 0) { if (b.vy < -22) b.squash = Math.min(0.20, b.squash + 0.08); b.vy = -b.vy * REST; } }
+    if (b.x < L) { b.x = L; if (b.vx < 0) { if (b.vx < -20) { b.sqv += Math.min(0.24, -b.vx / 320) * 21; b.sqAxis = 0; } b.vx = -b.vx * REST; } }
+    if (b.x > R) { b.x = R; if (b.vx > 0) { if (b.vx > 20) { b.sqv += Math.min(0.24, b.vx / 320) * 21; b.sqAxis = 0; } b.vx = -b.vx * REST; } }
+    if (b.y > F) { b.y = F; if (b.vy > 0) { if (b.vy > 20) { b.sqv += Math.min(0.30, b.vy / 280) * 22; b.sqAxis = Math.PI / 2; } b.vy = -b.vy * REST; } b.vx *= 0.96; }
+    if (b.y < WALL + b.r) { b.y = WALL + b.r; if (b.vy < 0) { if (b.vy < -20) { b.sqv += Math.min(0.24, -b.vy / 320) * 21; b.sqAxis = Math.PI / 2; } b.vy = -b.vy * REST; } }
 
     // 45-degree chamfered base: two diagonal walls, inward normals
     var baseY = VH - WALL - CHAM;
@@ -190,7 +203,7 @@
       b.x += pushL * Math.SQRT1_2; b.y -= pushL * Math.SQRT1_2;
       var vnL = (b.vx * Math.SQRT1_2 - b.vy * Math.SQRT1_2);
       if (vnL < 0) {
-        if (vnL < -22) b.squash = Math.min(0.20, b.squash + 0.08);
+        if (vnL < -20) { b.sqv += Math.min(0.24, -vnL / 320) * 21; b.sqAxis = Math.atan2(-Math.SQRT1_2, Math.SQRT1_2); }
         b.vx -= (1 + REST) * vnL * Math.SQRT1_2;
         b.vy += (1 + REST) * vnL * Math.SQRT1_2;
       }
@@ -201,7 +214,7 @@
       b.x -= pushR * Math.SQRT1_2; b.y -= pushR * Math.SQRT1_2;
       var vnR = (-b.vx * Math.SQRT1_2 - b.vy * Math.SQRT1_2);
       if (vnR < 0) {
-        if (vnR < -22) b.squash = Math.min(0.20, b.squash + 0.08);
+        if (vnR < -20) { b.sqv += Math.min(0.24, -vnR / 320) * 21; b.sqAxis = Math.atan2(-Math.SQRT1_2, -Math.SQRT1_2); }
         b.vx += (1 + REST) * vnR * Math.SQRT1_2;
         b.vy += (1 + REST) * vnR * Math.SQRT1_2;
       }
@@ -216,9 +229,11 @@
     a.dead = true; b.dead = true;
     this.merges++;
     var nb = this.addBlob(cx, cy, nv, vx * 0.35, vy * 0.35);
-    nb.pop = 1; nb.squash = 0.24;
+    nb.popv = 3.4; nb.pop = 0;
+    nb.sq = 0.26; nb.sqv = -7; nb.sqAxis = this.rng() * Math.PI;
+    if (nv >= 128) this.shake = Math.min(1, (this.shake || 0) + 0.55);
     this.score += nv;
-    this.events.push({ type: 'merge', v: nv, x: cx, y: cy, value: nv });
+    this.events.push({ type: 'merge', v: nv, x: cx, y: cy, value: nv, r: nb.r });
     if (nv >= 64 && nv > this.bestMilestone) {
       this.bestMilestone = nv;
       this.events.push({ type: 'milestone', v: nv });
@@ -266,55 +281,102 @@
   if (typeof document === 'undefined') return;
 
   /* ------------------------------------------------------------- render */
-  function drawBlob(g, b, now, danger) {
-    var r = b.r, seed = b.seed;
-    var pop = b.pop > 0 ? (1 + 0.18 * Math.sin(b.pop * Math.PI)) : 1;
-    var sq = b.squash;
-    var speed = Math.hypot(b.vx, b.vy);
-    var ang = speed > 6 ? Math.atan2(b.vy, b.vx) : -Math.PI / 2;
-    g.save();
-    g.translate(b.x, b.y);
-    g.rotate(ang);
-    g.scale(1 + sq * 0.42, 1 - sq * 0.42);
-    g.rotate(-ang);
-    var N = 14, pts = [];
-    for (var i = 0; i < N; i++) {
-      var t = i / N * Math.PI * 2;
-      var wob = 1
-        + 0.035 * Math.sin(3 * t + seed)
-        + 0.022 * Math.sin(5 * t + seed * 1.7)
-        + 0.012 * Math.sin(7 * t + seed * 0.6 + now * 0.0012);
-      var rr = r * pop * wob;
-      pts.push([Math.cos(t) * rr, Math.sin(t) * rr]);
+  var T = 0;
+  var SEAM = 0.15;      // dark seam between two touching blobs
+  var ROUND = 0.85;     // corner rounding radius of the packed shape
+
+  function clipHalf(pts, cx, cy, nx, ny, d) {
+    var out = [], i, a, b, da, db, t, n = pts.length;
+    if (n < 3) return pts;
+    for (i = 0; i < n; i++) {
+      a = pts[i]; b = pts[(i + 1) % n];
+      da = (a[0] - cx) * nx + (a[1] - cy) * ny - d;
+      db = (b[0] - cx) * nx + (b[1] - cy) * ny - d;
+      if (da <= 0) out.push(a);
+      if ((da < 0 && db > 0) || (da > 0 && db < 0)) {
+        t = da / (da - db);
+        out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+      }
     }
+    return out;
+  }
+
+  function blobShape(b, i, blobs, rp) {
+    var N = 20, pts = [], k, t;
+    var along = 1 - b.sq * 0.56, across = 1 + b.sq * 0.64;
+    var ca = Math.cos(b.sqAxis), sa = Math.sin(b.sqAxis);
+    var r = b.r * (1 + b.pop * 0.22);
+    var cx = rp ? rp.x : b.x, cy = rp ? rp.y : b.y;
+    for (k = 0; k < N; k++) {
+      t = k / N * Math.PI * 2;
+      var wob = 1 + 0.016 * Math.sin(3 * t + b.seed) + 0.010 * Math.sin(5 * t + b.seed * 1.7)
+                  + 0.005 * Math.sin(4 * t + b.seed * 2.3 + T * 1.6);
+      var px = Math.cos(t) * r * wob, py = Math.sin(t) * r * wob;
+      var qx = px * along, qy = py * across;
+      pts.push([cx + qx * ca - qy * sa, cy + qx * sa + qy * ca]);
+    }
+    if (blobs && rp) {
+      for (var j = 0; j < blobs.length; j++) {
+        if (j === i) continue;
+        var o = blobs[j], op = rp[j] || o;
+        var dx = op.x - cx, dy = op.y - cy;
+        var d = Math.hypot(dx, dy);
+        if (d < 0.01 || d > (b.r + o.r) * 1.75) continue;
+        var cut = (d * d + b.r * b.r - o.r * o.r) / (2 * d) - SEAM;
+        cut = Math.min(cut, d - o.r * 0.6);
+        if (cut <= 0.25) continue;
+        pts = clipHalf(pts, cx, cy, dx / d, dy / d, cut);
+        if (pts.length < 3) return [];
+      }
+    }
+    var ins = ROUND * 0.8, baseY = VH - WALL - CHAM;
+    pts = clipHalf(pts, cx, cy, -1, 0, -(WALL + ins) - (cx * -1));
+    pts = clipHalf(pts, cx, cy, 1, 0, (VW - WALL - ins) - cx);
+    pts = clipHalf(pts, cx, cy, 0, -1, cy - (WALL + ins));
+    pts = clipHalf(pts, cx, cy, 0, 1, (VH - WALL - ins) - cy);
+    var n1x = -Math.SQRT1_2, n1y = Math.SQRT1_2;
+    pts = clipHalf(pts, cx, cy, n1x, n1y, ((baseY - WALL) * Math.SQRT1_2 - ins) - (cx * n1x + cy * n1y));
+    var n2x = Math.SQRT1_2, n2y = Math.SQRT1_2;
+    pts = clipHalf(pts, cx, cy, n2x, n2y, (((VW - WALL) + baseY) * Math.SQRT1_2 - ins) - (cx * n2x + cy * n2y));
+    return pts;
+  }
+
+  function drawShape(g, pts, fill) {
+    if (!pts || pts.length < 3) return;
     g.beginPath();
-    var mx = (pts[N - 1][0] + pts[0][0]) / 2, my = (pts[N - 1][1] + pts[0][1]) / 2;
-    g.moveTo(mx, my);
-    for (var k = 0; k < N; k++) {
-      var p = pts[k], q = pts[(k + 1) % N];
-      g.quadraticCurveTo(p[0], p[1], (p[0] + q[0]) / 2, (p[1] + q[1]) / 2);
-    }
+    g.moveTo(pts[0][0], pts[0][1]);
+    for (var i = 1; i < pts.length; i++) g.lineTo(pts[i][0], pts[i][1]);
     g.closePath();
-    g.fillStyle = COLORS[b.v] || '#888';
-    g.fill();
-    g.lineWidth = Math.max(0.42, r * 0.052);
-    g.strokeStyle = 'rgba(12,10,16,0.92)';
+    g.lineJoin = 'round'; g.lineCap = 'round'; g.miterLimit = 2;
+    g.lineWidth = ROUND * 2 + 0.20;
+    g.strokeStyle = 'rgba(4,3,6,0.96)';
     g.stroke();
-    // gloss
+    g.lineWidth = ROUND * 2;
+    g.strokeStyle = fill;
+    g.stroke();
+    g.fillStyle = fill;
+    g.fill();
+  }
+
+  function drawBlob(g, b, i, blobs, rp, now) {
+    var pts = blobShape(b, i, blobs, rp);
+    if (pts.length < 3) return;
+    var fill = COLORS[b.v] || '#888';
+    drawShape(g, pts, fill);
+    var cx = rp ? rp.x : b.x, cy = rp ? rp.y : b.y;
+    g.save();
     g.beginPath();
-    g.ellipse(-r * 0.28, -r * 0.34, r * 0.30, r * 0.20, -0.6, 0, Math.PI * 2);
-    g.fillStyle = 'rgba(255,255,255,0.30)';
+    g.ellipse(cx - b.r * 0.26, cy - b.r * 0.32, b.r * 0.30, b.r * 0.18, -0.6, 0, Math.PI * 2);
+    g.fillStyle = 'rgba(255,255,255,0.20)';
     g.fill();
     g.restore();
-
-    // number
     var label = String(b.v);
-    var fs = r * (label.length <= 1 ? 1.28 : label.length === 2 ? 1.10 : label.length === 3 ? 0.86 : 0.68);
+    var fs = b.r * (label.length <= 1 ? 1.30 : label.length === 2 ? 1.12 : label.length === 3 ? 0.86 : 0.66);
     g.save();
-    g.translate(b.x, b.y + r * 0.02);
-    g.font = '800 ' + fs.toFixed(2) + 'px "Cairo","Tajawal",system-ui,sans-serif';
+    g.translate(cx, cy + b.r * 0.02);
+    g.font = '800 ' + fs.toFixed(2) + 'px "Baloo Bhaijaan 2","Cairo",system-ui,sans-serif';
     g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillStyle = DARK_INK[b.v] ? 'rgba(18,16,22,0.92)' : 'rgba(255,255,255,0.96)';
+    g.fillStyle = (b.v === 2048 || b.v === 4096) ? 'rgba(255,255,255,0.95)' : 'rgba(14,8,20,0.90)';
     g.fillText(label, 0, 0);
     g.restore();
   }
@@ -345,8 +407,8 @@
     g.restore();
     // container body
     var grad = g.createLinearGradient(0, 0, 0, VH);
-    grad.addColorStop(0, '#0a0a0c');
-    grad.addColorStop(1, '#111114');
+    grad.addColorStop(0, '#000000');
+    grad.addColorStop(1, '#07070a');
     containerPath(g, 0);
     g.fillStyle = grad;
     g.fill();
@@ -385,11 +447,18 @@
     g.restore();
   }
 
-  function drawHolder(g, world, now) {
+  function drawHolder(g, world, now, aim) {
     var v = world.held;
     var hy = world.holderY();
-    var b = { x: HOLDER.x, y: hy, r: radiusFor(v), v: v, seed: 7.3, vx: 0, vy: 0, squash: 0, pop: 0 };
-    drawBlob(g, b, now, 0);
+    var b = { x: HOLDER.x, y: hy, r: radiusFor(v), v: v, seed: 7.3, vx: 0, vy: 0, sq: 0, sqAxis: 0, pop: 0 };
+    if (aim) {
+      var dx = aim.x - HOLDER.x, dy = aim.y - hy, len = Math.hypot(dx, dy);
+      if (len > 2) {
+        b.sqAxis = Math.atan2(dy, dx);
+        b.sq = -Math.min(0.55, (len - MIN_DRAG) / (MAX_DRAG - MIN_DRAG)) * 0.34;
+      }
+    }
+    drawBlob(g, b, -1, null, { x: b.x, y: b.y }, now);
   }
 
   function insideContainer(x, y, m) {
@@ -509,6 +578,7 @@
     var elIntro = document.getElementById('intro');
     var elToast = document.getElementById('toast');
     var elParticles = [];
+    var elDrops = [];
 
     var state = 'intro';
     var aim = null;
@@ -642,8 +712,18 @@
         world.events = [];
         for (var i = 0; i < evs.length; i++) {
           if (evs[i].type === 'merge') {
-            beep(420 + Math.log2(evs[i].v) * 55, 0.10, 'sine', 0.05);
+            var lvl = Math.round(Math.log2(evs[i].v));
+            var NOTES = [523.25, 587.33, 659.25, 783.99, 880.00, 1046.50, 1174.66, 1318.51, 1567.98, 1760];
+            beep(NOTES[Math.min(NOTES.length - 1, lvl - 2)] * 0.5, 0.13, 'sine', 0.05);
+            beep(NOTES[Math.min(NOTES.length - 1, lvl - 2)], 0.10, 'triangle', 0.035);
             elParticles.push({ x: evs[i].x, y: evs[i].y, r: radiusFor(evs[i].v), t: 0 });
+            // little jelly droplets
+            var col = COLORS[evs[i].v] || '#fff';
+            for (var dq = 0; dq < 6; dq++) {
+              var ang2 = (dq / 6) * Math.PI * 2 + Math.random() * 0.5;
+              var spd2 = 22 + Math.random() * 46;
+              elDrops.push({ x: evs[i].x, y: evs[i].y, vx: Math.cos(ang2) * spd2, vy: Math.sin(ang2) * spd2 - 20, r: 0.45 + Math.random() * 0.55, t: 0, c: col });
+            }
           } else if (evs[i].type === 'milestone') {
             toast('وصلت ' + evs[i].v + '!');
             beep(660, 0.16, 'triangle', 0.07);
@@ -661,14 +741,41 @@
         setHud();
       }
 
-      ctx.setTransform(scale, 0, 0, scale, 0, RIM * scale);
+      T += dt;
+      // sub-step interpolation so motion is smooth at any refresh rate
+      var alpha = state === 'playing' ? Math.min(1, acc / (1 / 120)) : 1;
+      var rp = [], bi;
+      for (bi = 0; bi < world.blobs.length; bi++) {
+        var bb = world.blobs[bi];
+        rp.push({ x: bb.ox + (bb.x - bb.ox) * alpha, y: bb.oy + (bb.y - bb.oy) * alpha });
+      }
+      // screen shake, only after big merges
+      var shk = world.shake || 0;
+      if (shk > 0) { world.shake = Math.max(0, shk - dt * 2.2); shk = world.shake; }
+      var shx = (Math.random() - 0.5) * shk * 1.7 * scale;
+      var shy = (Math.random() - 0.5) * shk * 1.7 * scale;
+
+      ctx.setTransform(scale, 0, 0, scale, shx, RIM * scale + shy);
       drawBoard(ctx);
       if (state === 'playing') drawHolderRing(ctx);
       drawDanger(ctx, world.dangerLevel());
       ctx.save();
       containerPath(ctx, 0.2);
       ctx.clip();
-      for (var bi = 0; bi < world.blobs.length; bi++) drawBlob(ctx, world.blobs[bi], now, 0);
+      for (bi = 0; bi < world.blobs.length; bi++) drawBlob(ctx, world.blobs[bi], bi, world.blobs, rp[bi], now);
+      for (var di = elDrops.length - 1; di >= 0; di--) {
+        var dr = elDrops[di];
+        dr.t += dt;
+        if (dr.t > 0.7) { elDrops.splice(di, 1); continue; }
+        dr.vy += 90 * dt;
+        dr.x += dr.vx * dt; dr.y += dr.vy * dt;
+        ctx.beginPath();
+        ctx.arc(dr.x, dr.y, dr.r * (1 - dr.t / 0.9), 0, Math.PI * 2);
+        ctx.fillStyle = dr.c;
+        ctx.globalAlpha = Math.max(0, 1 - dr.t / 0.7) * 0.85;
+        ctx.fill();
+        ctx.globalAlpha = 1;
+      }
       for (var pi = elParticles.length - 1; pi >= 0; pi--) {
         var p = elParticles[pi];
         p.t += dt;
@@ -681,7 +788,7 @@
         ctx.stroke();
       }
       if (state === 'playing') {
-        drawHolder(ctx, world, now);
+        drawHolder(ctx, world, now, aim);
         if (aim) drawAim(ctx, aim.x, aim.y, world);
       }
       ctx.restore();
@@ -694,6 +801,11 @@
       world: function () { return world; }, start: startGame, state: function () { return state; },
       launch: function (dx, dy) { var b = world.launch(dx, dy); setHud(); return !!b; },
       ff: function (sec) { var n = Math.round(sec * 120); for (var i = 0; i < n; i++) world.step(1 / 120); setHud(); },
+      shape: function (i) {
+        var b = world.blobs[i];
+        return blobShape(b, i, world.blobs, { x: b.x, y: b.y });
+      },
+      freeze: function (on) { state = on ? 'paused' : 'playing'; last = performance.now(); },
       hud: function () { return { score: world.score, best: world.best, next: world.next, held: world.held, max: world.maxValue, blobs: world.blobs.length, over: world.over, state: state }; }
     };
   }
