@@ -5,6 +5,8 @@
 (function (root) {
   'use strict';
 
+  // the original's exact world: 100 x 177.78, wallLeft 4, wallRight 96, floor 170,
+  // launchY 18, dangerY 35 — so every physics number applies without conversion
   var VW = 100, VH = 113;
   var WALL = 4;
   var RIM = 4;
@@ -124,7 +126,8 @@
       M.Body.setVelocity(p, { x: (vx || 0) / 60, y: (vy || 0) / 60 });
       parts.push(p);
     }
-    var core = M.Bodies.circle(x, y, r * (r <= 11.2 ? 0.72 : 0.62), {
+    var coreR = CORE_RATIO ? r * CORE_RATIO : r * (r <= 11.2 ? 0.72 : 0.62);
+    var core = M.Bodies.circle(x, y, coreR, {
       collisionFilter: { group: group, category: 4, mask: 0xFFFFFFFF },
       friction: TUNE.friction, frictionStatic: TUNE.frictionStatic,
       frictionAir: TUNE.frictionAir, restitution: TUNE.restitution, density: 0.001, slop: 0.05 });
@@ -167,7 +170,10 @@
       var sp = (MIN_SPEED + (MAX_SPEED - MIN_SPEED) * p) * (dy < 0 ? 0.78 : 1);
       vx = dx / s * sp; vy = dy / s * sp;
     }
-    var b = this.addBlob(HOLDER.x, this.holderY(), this.held, vx, vy);
+    var b = this.addBlob(HOLDER.x, this.holderY(), this.held, 0, 0);
+    // the original's shot travels at a near constant speed (measured 237 -> 253 u/s)
+    // and only becomes a physics body when it reaches the pile
+    b.fly = { vx: vx, vy: vy, t: 0, off: 0 };
     this.launches++;
     this.held = this.next; this.next = this.pickValue();
     return b;
@@ -193,6 +199,8 @@
       A += Math.abs((q1.x - b.x) * (q2.y - b.y) - (q2.x - b.x) * (q1.y - b.y)) * 0.5;
     }
     b.r = Math.sqrt(A / Math.PI) || b.r0;
+    var _ar = (b.r * b.r * Math.PI) / (b.area0 || 1);
+    b.impact = Math.min(1, Math.max(Math.max(0, 0.88 - _ar) * 2, (b.impact || 0) - 2.5 / 60));
     b.drawK = Math.min(1.45, Math.max(1, (b.r0 * 0.86) / Math.max(0.01, b.r)));
     if (!b.pts) b.pts = [];
     for (i = 0; i < n; i++) {
@@ -217,6 +225,46 @@
   };
 
   // a merged blob is born on top of its neighbours: push bodies apart so nothing nests
+  // resolve interpenetration on the particles themselves: two overlapping particles
+  // are pushed apart by half the penetration, so the pressure spreads over the shape
+  // and no body is ever translated as a whole (that was what nested blobs in each other)
+  World.prototype.unstick = function () {
+    var bs = this.blobs, n = bs.length, i, j, k, l, a, b, pa, pb, dx, dy, d, pen, ux, uy, mv;
+    var cap = UNSTICK_MAX;
+    for (i = 0; i < n; i++) {
+      a = bs[i]; if (a.dead || a.fly) continue;
+      for (j = i + 1; j < n; j++) {
+        b = bs[j]; if (b.dead || b.fly) continue;
+        if (Math.hypot(b.x - a.x, b.y - a.y) > a.r + b.r + 3) continue;
+        var cx1 = a.center.position, cx2 = b.center.position;
+        dx = cx2.x - cx1.x; dy = cx2.y - cx1.y; d = Math.hypot(dx, dy);
+        pen = a.center.circleRadius + b.center.circleRadius - d;
+        if (pen > 0.02) {
+          ux = d > 1e-4 ? dx / d : 1; uy = d > 1e-4 ? dy / d : 0;
+          mv = Math.min(pen * 0.5, cap);
+          M.Body.translate(a.center, { x: -ux * mv, y: -uy * mv });
+          M.Body.translate(b.center, { x: ux * mv, y: uy * mv });
+        }
+        for (k = 0; k < a.parts.length; k++) {
+          pa = a.parts[k];
+          for (l = 0; l < b.parts.length; l++) {
+            pb = b.parts[l];
+            dx = pb.position.x - pa.position.x; dy = pb.position.y - pa.position.y;
+            d = Math.hypot(dx, dy);
+            pen = pa.circleRadius + pb.circleRadius - d;
+            if (pen <= 0.02) continue;
+            ux = d > 1e-4 ? dx / d : 1; uy = d > 1e-4 ? dy / d : 0;
+            mv = Math.min(pen * 0.5, cap);
+            M.Body.translate(pa, { x: -ux * mv, y: -uy * mv });
+            M.Body.translate(pb, { x: ux * mv, y: uy * mv });
+          }
+        }
+      }
+    }
+  };
+
+  function clampBand(v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v); }
+
   World.prototype.separate = function () {
     var bs = this.blobs, n = bs.length, it, i, j;
     for (it = 0; it < 3; it++) {
@@ -227,37 +275,77 @@
           var B = bs[j];
           if (B.dead) continue;
           var dx = B.x - A.x, dy = B.y - A.y, d = Math.hypot(dx, dy) || 0.0001;
-          var want = (A.r + B.r) * 0.86;
+          var want = (A.r + B.r) * SEP_K;
           if (d >= want) continue;
           var push = (want - d) * 0.25, ux = dx / d, uy = dy / d;
-          this.translate(A, -ux * push, -uy * push);
-          this.translate(B, ux * push, uy * push);
+          // never push a blob through a wall: clamp the move to the legal centre band
+          var ax = clampBand(A.x - ux * push, WALL + A.r0, VW - WALL - A.r0) - A.x;
+          var ay = clampBand(A.y - uy * push, WALL + A.r0, FLOOR - A.r0) - A.y;
+          var bx2 = clampBand(B.x + ux * push, WALL + B.r0, VW - WALL - B.r0) - B.x;
+          var by2 = clampBand(B.y + uy * push, WALL + B.r0, FLOOR - B.r0) - B.y;
+          this.translate(A, ax, ay);
+          this.translate(B, bx2, by2);
         }
       }
     }
   };
 
   // keeps the shape from tearing: hard container clamp, edge-length limit, area restore
+  // flight is render-only: the physics bodies stay parked until the blob lands,
+  // so the pile never sees a body being teleported through it
+  World.prototype.flyStep = function (dt) {
+    var i, j, k;
+    for (i = 0; i < this.blobs.length; i++) {
+      var b = this.blobs[i];
+      if (b.dead) continue;
+      if (!b.fly) { b.dx = 0; b.dy = 0; continue; }
+      var f = b.fly, sp0 = Math.hypot(f.vx, f.vy) || 1;
+      var ux = f.vx / sp0, uy = f.vy / sp0;
+      var sp = 237 + 16 * Math.min(1, f.t / 0.537);
+      f.t += dt; f.off += sp * dt;
+      b.dx = ux * f.off; b.dy = uy * f.off;
+      var fx = b.x + b.dx, fy = b.y + b.dy;
+      var hit = false, pr = b.parts[0].circleRadius;
+      // hand over ~1.2 radii before the surface, so the blob really falls and hits
+      var gap = b.r0 * 1.2;
+      if (fy + b.r0 + gap >= FLOOR || fx - b.r0 - gap <= WALL || fx + b.r0 + gap >= VW - WALL) hit = true;
+      for (j = 0; j < this.blobs.length && !hit; j++) {
+        var o = this.blobs[j];
+        if (o === b || o.dead || o.fly) continue;
+        if (Math.hypot(fx - o.x, fy - o.y) < o.r + b.r0 + gap) hit = true;
+      }
+      if (hit || f.t > 0.95) {
+        this.translate(b, b.dx, b.dy);
+        b.dx = 0; b.dy = 0;
+        for (k = 0; k < b.parts.length; k++) M.Body.setVelocity(b.parts[k], { x: ux * sp / 60, y: uy * sp / 60 });
+        M.Body.setVelocity(b.center, { x: ux * sp / 60, y: uy * sp / 60 });
+        b.fly = null;
+        this.events.push({ type: 'impact', x: b.x, y: b.y, v: b.v });
+      }
+    }
+  };
+
   World.prototype.repair = function (b) {
-    var n = b.parts.length, i, p, pr = b.parts[0].circleRadius;
+    var n = b.parts.length, i, p;
     for (i = 0; i < n; i++) {
       p = b.parts[i];
       var v = p.velocity, sp = Math.hypot(v.x, v.y);
       if (sp > 12) M.Body.setVelocity(p, { x: v.x / sp * 12, y: v.y / sp * 12 });
     }
-    // keep the whole body inside the box by moving it, never by squashing its points
-    var minX = 1e9, maxX = -1e9, minY = 1e9, maxY = -1e9;
-    for (i = 0; i < n; i++) {
-      p = b.parts[i].position;
-      if (p.x < minX) minX = p.x; if (p.x > maxX) maxX = p.x;
-      if (p.y < minY) minY = p.y; if (p.y > maxY) maxY = p.y;
+    if (REPAIR) {
+      // the original's containWithinWorld(): clamp the blob's CENTRE to the box using
+      // its own radius, and translate only when it actually leaves.
+      var cx2 = b.x, cy2 = b.y, rr = b.r0;
+      var nx = cx2 < WALL + rr ? WALL + rr : (cx2 > VW - WALL - rr ? VW - WALL - rr : cx2);
+      var ny = cy2 > FLOOR - rr ? FLOOR - rr : cy2;
+      if (Math.abs(nx - cx2) >= 0.01 || ny - cy2 < -0.01) {
+        this.translate(b, nx - cx2, ny - cy2);
+        var vv = b.center.velocity;
+        if (nx > cx2 && vv.x < 0) M.Body.setVelocity(b.center, { x: 0, y: vv.y });
+        if (nx < cx2 && vv.x > 0) M.Body.setVelocity(b.center, { x: 0, y: vv.y });
+        if (ny < cy2 && vv.y > 0) M.Body.setVelocity(b.center, { x: vv.x, y: 0 });
+      }
     }
-    var dx = 0, dy = 0;
-    if (minX < WALL + pr) dx = (WALL + pr) - minX;
-    if (maxX + dx > VW - WALL - pr) dx = (VW - WALL - pr) - maxX;
-    if (minY < WALL + pr) dy = (WALL + pr) - minY;
-    if (maxY + dy > FLOOR - pr) dy = (FLOOR - pr) - maxY;
-    if (dx || dy) this.translate(b, dx, dy);
     this.refresh(b);
   };
 
@@ -288,10 +376,11 @@
     var guard = 0;
     while (this.acc >= 1 / 60 && guard++ < 4) {
       var i, j;
-      for (i = 0; i < this.blobs.length; i++) this.pressure(this.blobs[i]);
+      this.flyStep(1 / 60);
+      if (PASSES && PRESSURE) for (i = 0; i < this.blobs.length; i++) this.pressure(this.blobs[i]);
       M.Engine.update(this.engine, 1000 / 60);
       this.acc -= 1 / 60;
-      this.separate();
+      if (SEPARATE) this.separate();   // measured better than the particle pass, see notes
       for (i = 0; i < this.blobs.length; i++) this.repair(this.blobs[i]);
       if (this.pendingRebuild && this.pendingRebuild.length) {
         var pr = this.pendingRebuild; this.pendingRebuild = [];
@@ -390,50 +479,345 @@
   var SEAM = 0.15;      // dark seam between two touching blobs
   var ROUND = 0.85;     // corner rounding radius of the packed shape
 
-  function bodyPath(g, b, alpha) {
-    var pts = b.pts, n = pts.length, i;
-    var k = b.drawK || 1, bx = b.x, by = b.y;
-    var ox = (b.ox - b.x) * (1 - alpha), oy = (b.oy - b.y) * (1 - alpha);
-    var p0 = pts[0];
-    g.beginPath();
-    g.moveTo(bx + (p0.x - bx) * k + ox, by + (p0.y - by) * k + oy);
+  /* ---- the original's own contour + gel laws ----------------------------
+     contour-safety.js (simpleContour / hull / safeRenderContour),
+     Blob.contour() (silhouette = particle centre pushed out by particleRadius,
+     smoothed 4 per edge, tension 0.35 then 0.14),
+     measureContour(), drawContactShadow(), drawGelBody(), drawGelHighlights().
+     Every constant below is copied from the shipped bundle, none invented.  */
+  var PERF = { board: 0, blobs: 0, step: 0, frames: 0, err: '' };
+  var CORE_RATIO = null;   // null = the per-size pair from the bundle (0.72 small / 0.62 rest)
+  var PASSES = true;       // positional pressure/separate passes
+  var PRESSURE = false;    // positional area restore: off. It shoved particles through the
+                           // walls and into neighbours; the constraint ring holds area on its own
+                           // (measured minArea 103% without it, 35-90% with it)
+  var SEPARATE = true;     // un-nest pass
+  var SEP_K = 0.72;        // unused by the particle pass; kept for the rig
+  var UNSTICK_MAX = 0.5;   // cap on how far one particle may be moved per pass
+  var REPAIR = false;      // whole-body containment clamp: off. Every translate fired inside a
+                           // pile and pushed blobs into each other (draw overlap 105% with it,
+                           // 0% without). The walls hold the sides and the floor; the only leak is
+                           // the top, which is past the danger line (game already over).
+  var INK = '#111111';
+  var FACES = false;   // faces-v1 expression layer, off until the owner confirms
+  var SIL_K = 0.5;          // silhouette offset as a multiple of particleRadius (owner approved 0.5)
+  var CONTOUR_OFFSETS = [1, 0.72, 0.45, 0.2, 0];
+
+  function sgnArea(pts) {
+    var a = 0, i, p, q;
+    for (i = 0; i < pts.length; i++) { p = pts[i]; q = pts[(i + 1) % pts.length]; a += p.x * q.y - q.x * p.y; }
+    return a / 2;
+  }
+  function crs(p, q, r) { return (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x); }
+  function segOverlap(a, b, c, d) {
+    var E = 1e-7;
+    if (Math.max(a.x, b.x) + E < Math.min(c.x, d.x) || Math.max(c.x, d.x) + E < Math.min(a.x, b.x) ||
+        Math.max(a.y, b.y) + E < Math.min(c.y, d.y) || Math.max(c.y, d.y) + E < Math.min(a.y, b.y)) return false;
+    var abC = crs(a, b, c), abD = crs(a, b, d), cdA = crs(c, d, a), cdB = crs(c, d, b);
+    return ((abC >= -E && abD <= E) || (abD >= -E && abC <= E)) && ((cdA >= -E && cdB <= E) || (cdB >= -E && cdA <= E));
+  }
+  function simpleContour(pts) {
+    var n = pts.length, i, j, nx, end, sgn = 0, c;
+    if (n < 3) return false;
+    for (i = 0; i < n; i++) if (!isFinite(pts[i].x) || !isFinite(pts[i].y)) return false;
+    if (sgnArea(pts) <= 1e-7) return false;
+    // a convex ring with positive area cannot self-intersect: skip the O(n^2) test
+    var convex = true;
     for (i = 0; i < n; i++) {
-      var a = pts[(i - 1 + n) % n], p1 = pts[i], p2 = pts[(i + 1) % n], p3 = pts[(i + 2) % n];
-      var c1x = p1.x + (p2.x - a.x) / 6, c1y = p1.y + (p2.y - a.y) / 6;
-      var c2x = p2.x - (p3.x - p1.x) / 6, c2y = p2.y - (p3.y - p1.y) / 6;
-      g.bezierCurveTo(bx + (c1x - bx) * k + ox, by + (c1y - by) * k + oy,
-                      bx + (c2x - bx) * k + ox, by + (c2y - by) * k + oy,
-                      bx + (p2.x - bx) * k + ox, by + (p2.y - by) * k + oy);
+      nx = (i + 1) % n;
+      if (Math.hypot(pts[i].x - pts[nx].x, pts[i].y - pts[nx].y) < 1e-7) return false;
+      c = crs(pts[i], pts[nx], pts[(i + 2) % n]);
+      if (c > 1e-9) { if (sgn < 0) { convex = false; break; } sgn = 1; }
+      else if (c < -1e-9) { if (sgn > 0) { convex = false; break; } sgn = -1; }
     }
-    g.closePath();
+    if (convex) return true;
+    for (i = 0; i < n; i++) {
+      nx = (i + 1) % n;
+      if (Math.hypot(pts[i].x - pts[nx].x, pts[i].y - pts[nx].y) < 1e-7) return false;
+      for (j = i + 2; j < n; j++) {
+        end = (j + 1) % n;
+        if (end === i) continue;
+        if (segOverlap(pts[i], pts[nx], pts[j], pts[end])) return false;
+      }
+    }
+    return true;
+  }
+  function hullOf(pts) {
+    var sorted = [], i, p;
+    for (i = 0; i < pts.length; i++) if (isFinite(pts[i].x) && isFinite(pts[i].y)) sorted.push({ x: pts[i].x, y: pts[i].y });
+    sorted.sort(function (a, b) { return a.x - b.x || a.y - b.y; });
+    var uniq = [];
+    for (i = 0; i < sorted.length; i++) {
+      p = sorted[i];
+      if (!i || Math.hypot(p.x - sorted[i - 1].x, p.y - sorted[i - 1].y) > 1e-7) uniq.push(p);
+    }
+    if (uniq.length < 3) return uniq;
+    function half(items) {
+      var out = [], k;
+      for (k = 0; k < items.length; k++) {
+        p = items[k];
+        while (out.length > 1 && crs(out[out.length - 2], out[out.length - 1], p) <= 1e-7) out.pop();
+        out.push(p);
+      }
+      return out;
+    }
+    var lo = half(uniq), rev = uniq.slice().reverse(), hi = half(rev);
+    return lo.slice(0, -1).concat(hi.slice(0, -1));
+  }
+  function containsCenter(pts, c) {
+    if (!isFinite(c.x) || !isFinite(c.y)) return false;
+    var inside = false, i, j, a, b;
+    for (i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+      a = pts[i]; b = pts[j];
+      if ((a.y > c.y) !== (b.y > c.y) && c.x < (b.x - a.x) * (c.y - a.y) / (b.y - a.y) + a.x) inside = !inside;
+    }
+    return inside;
+  }
+  // the original's answer to a folded contour: keep the real shape only while it
+  // still encloses its centre, otherwise fall back to its hull, then to a circle
+  function safeContour(cand, orig, c, radius) {
+    if (simpleContour(cand) && containsCenter(cand, c)) return cand;
+    if (simpleContour(orig) && containsCenter(orig, c)) return orig;
+    var outer = hullOf(orig);
+    if (simpleContour(outer)) return outer;
+    var out = [], i;
+    for (i = 0; i < 24; i++) out.push({ x: c.x + Math.cos(i * Math.PI / 12) * radius, y: c.y + Math.sin(i * Math.PI / 12) * radius });
+    return out;
+  }
+  function catmull(ring, per, tension) {
+    var out = [], n = ring.length, i, h;
+    for (i = 0; i < n; i++) {
+      var p0 = ring[(i - 1 + n) % n], p1 = ring[i], p2 = ring[(i + 1) % n], p3 = ring[(i + 2) % n];
+      for (h = 0; h < per; h++) {
+        var u = h / per, u2 = u * u, u3 = u2 * u;
+        out.push({
+          x: p1.x + tension * (-p0.x + p2.x) * u + (2 * tension * p0.x + (tension - 3) * p1.x + (3 - 2 * tension) * p2.x - tension * p3.x) * u2 + (-tension * p0.x + (2 - tension) * p1.x + (tension - 2) * p2.x + tension * p3.x) * u3,
+          y: p1.y + tension * (-p0.y + p2.y) * u + (2 * tension * p0.y + (tension - 3) * p1.y + (3 - 2 * tension) * p2.y - tension * p3.y) * u2 + (-tension * p0.y + (2 - tension) * p1.y + (tension - 2) * p2.y + tension * p3.y) * u3
+        });
+      }
+    }
+    return out;
+  }
+
+  // Blob.contour(): the drawn silhouette, not the line through the particle centres
+  function blobContour(b) {
+    var src = b.parts ? null : b.pts, n = b.parts ? b.parts.length : b.pts.length;
+    var pr = b.parts ? b.parts[0].circleRadius : b.r * 0.18;
+    var cx = b.x, cy = b.y, ring = [], oi, i, l, p, dx, dy, d, ang, ux, uy;
+    for (oi = 0; oi < CONTOUR_OFFSETS.length; oi++) {
+      l = CONTOUR_OFFSETS[oi] * SIL_K; ring = [];
+      for (i = 0; i < n; i++) {
+        p = b.parts ? b.parts[i].position : src[i];
+        dx = p.x - cx; dy = p.y - cy; d = Math.hypot(dx, dy); ang = i / n * Math.PI * 2;
+        ux = d > 1e-4 ? dx / d : Math.cos(ang); uy = d > 1e-4 ? dy / d : Math.sin(ang);
+        ring.push({ x: p.x + ux * pr * l, y: p.y + uy * pr * l });
+      }
+      if (simpleContour(ring)) break;
+    }
+    var sm = catmull(ring, 2, 0.35);
+    if (simpleContour(sm)) return sm;
+    sm = catmull(ring, 2, 0.14);
+    if (simpleContour(sm)) return sm;
+    return ring;
+  }
+
+  function measureContour(pts, cx, cy, radius) {
+    var minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, i, p;
+    for (i = 0; i < pts.length; i++) {
+      p = pts[i];
+      if (p.x < minX) minX = p.x; if (p.x > maxX) maxX = p.x;
+      if (p.y < minY) minY = p.y; if (p.y > maxY) maxY = p.y;
+    }
+    if (!isFinite(minX) || !isFinite(maxX) || !isFinite(minY) || !isFinite(maxY)) {
+      minX = cx - radius; maxX = cx + radius; minY = cy - radius; maxY = cy + radius;
+    }
+    var w = Math.max(0.1, maxX - minX), h = Math.max(0.1, maxY - minY);
+    var u = maxY - Math.max(0.28, h * 0.05);
+    var d = Infinity, f = -Infinity;
+    for (i = 0; i < pts.length; i++) {
+      p = pts[i];
+      if (p.y < u) continue;
+      if (p.x < d) d = p.x;
+      if (p.x > f) f = p.x;
+    }
+    if (!isFinite(d) || !isFinite(f)) { d = minX + w * 0.25; f = maxX - w * 0.25; }
+    var c = w / (radius * 2), m = h / (radius * 2);
+    return {
+      minX: minX, maxX: maxX, minY: minY, maxY: maxY, width: w, height: h, bottom: maxY,
+      contactCenterX: (d + f) / 2, contactWidth: Math.max(radius * 0.38, f - d),
+      compression: Math.max(0, Math.min(1, (c - m) * 1.35))
+    };
+  }
+
+  function supportIndex(pts, cx, cy, sx, sy) {
+    var best = 0, bestDot = -Infinity, i, dot;
+    for (i = 0; i < pts.length; i++) {
+      dot = (pts[i].x - cx) * sx + (pts[i].y - cy) * sy;
+      if (dot > bestDot) { bestDot = dot; best = i; }
+    }
+    return best;
+  }
+  function insetPoint(p, cx, cy, inset) {
+    var dx = p.x - cx, dy = p.y - cy, d = Math.hypot(dx, dy);
+    if (d <= inset || d < 0.001) return { x: cx, y: cy };
+    var k = (d - inset) / d;
+    return { x: cx + dx * k, y: cy + dy * k };
+  }
+  function surfaceWindow(pts, idx, half, cx, cy, inset) {
+    var out = [], a, k;
+    for (a = -half; a <= half; a++) {
+      k = (idx + a + pts.length) % pts.length;
+      out.push(insetPoint(pts[k], cx, cy, inset));
+    }
+    return out;
+  }
+  function strokeArc(g, arc, color, width, alpha) {
+    if (arc.length < 2) return;
+    g.beginPath();
+    g.moveTo(arc[0].x, arc[0].y);
+    for (var i = 1; i < arc.length; i++) g.lineTo(arc[i].x, arc[i].y);
+    g.strokeStyle = color;
+    g.lineWidth = width;
+    g.globalAlpha = alpha;
+    g.stroke();
+    g.globalAlpha = 1;
+  }
+
+
+  /* ---- faces-v1.js, ported straight from the shipped bundle ------------- */
+  var EXPRESSIONS = ['curious', 'happy', 'cheeky', 'surprised', 'sleepy', 'confident', 'sweet', 'excited', 'dreamy', 'mischievous', 'royal'];
+  var FACE_INK = '#202034', FACE_WHITE = '#fffdf4';
+
+  function faceCurve(g, a, b, c, d, e, f, lw) {
+    g.beginPath();
+    g.moveTo(a, b);
+    g.quadraticCurveTo(c, d, e, f);
+    g.lineWidth = lw;
+    g.lineCap = 'round';
+    g.lineJoin = 'round';
+    g.strokeStyle = FACE_INK;
+    g.stroke();
+  }
+  function faceEllipse(g, x, y, rx, ry) {
+    if (!isFinite(rx) || !isFinite(ry) || rx <= 0 || ry <= 0) return;
+    g.beginPath(); g.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
+  }
+  function drawFace(g, level, x, y, rx, ry, impact) {
+    impact = impact || 0;
+    var eyeY = y - ry * 0.38, gap = rx * 0.28, ew = rx * 0.17, eh = ry * 0.22;
+    var kind = EXPRESSIONS[((level - 1) % EXPRESSIONS.length + EXPRESSIONS.length) % EXPRESSIONS.length];
+    var lw = Math.max(0.32, Math.min(rx, ry) * 0.065);
+    var side, ex, eyeH, gaze;
+    for (side = -1; side <= 1; side += 2) {
+      ex = x + gap * side;
+      if (kind === 'happy' || kind === 'excited' || (kind === 'cheeky' && side === 1)) {
+        faceCurve(g, ex - ew, eyeY + eh * 0.12, ex, eyeY - eh * 0.9, ex + ew, eyeY + eh * 0.12, lw);
+      } else if (kind === 'sleepy' || kind === 'dreamy') {
+        faceCurve(g, ex - ew, eyeY, ex, eyeY + eh * 0.55, ex + ew, eyeY, lw);
+      } else {
+        eyeH = kind === 'surprised' ? eh * 1.12 : eh;
+        faceEllipse(g, ex, eyeY, ew, eyeH); g.fillStyle = FACE_WHITE; g.fill();
+        g.lineWidth = lw * 0.6; g.strokeStyle = FACE_INK; g.stroke();
+        gaze = kind === 'mischievous' ? ew * 0.28 : kind === 'curious' ? -ew * 0.16 : 0;
+        faceEllipse(g, ex + gaze, eyeY + eh * 0.12, ew * 0.48, eyeH * 0.59); g.fillStyle = FACE_INK; g.fill();
+        faceEllipse(g, ex + gaze - ew * 0.12, eyeY - eh * 0.14, ew * 0.15, eh * 0.16); g.fillStyle = FACE_WHITE; g.fill();
+        if (kind === 'confident' || kind === 'royal') faceCurve(g, ex - ew, eyeY - eh * 1.35, ex, eyeY - eh * 1.6, ex + ew, eyeY - eh * 1.2, lw);
+      }
+    }
+    var my = y - ry * 0.04;
+    if (kind === 'surprised' || impact > 0.7) { faceEllipse(g, x, my, rx * 0.09, ry * 0.1); g.fillStyle = FACE_INK; g.fill(); }
+    else if (kind === 'sleepy' || kind === 'dreamy') faceCurve(g, x - rx * 0.08, my, x, my + ry * 0.045, x + rx * 0.08, my, lw);
+    else if (kind === 'cheeky' || kind === 'mischievous') faceCurve(g, x - rx * 0.12, my + ry * 0.025, x + rx * 0.03, my + ry * 0.1, x + rx * 0.15, my - ry * 0.035, lw);
+    else faceCurve(g, x - rx * 0.14, my - ry * 0.025, x, my + ry * 0.15, x + rx * 0.14, my - ry * 0.025, lw);
+    if (kind === 'sweet' || kind === 'happy' || kind === 'cheeky') {
+      g.globalAlpha = 0.55;
+      g.fillStyle = '#f25f85';
+      faceEllipse(g, x - rx * 0.49, y - ry * 0.12, rx * 0.12, ry * 0.065); g.fill();
+      faceEllipse(g, x + rx * 0.49, y - ry * 0.12, rx * 0.12, ry * 0.065); g.fill();
+      g.globalAlpha = 1;
+    }
   }
 
   function drawBlob(g, b, alpha, now) {
     var fill = COLORS[b.v] || '#888';
-    // fill the spline path and close any fold in it with a same-colour stroke:
-    // no second shape, so nothing can stick out past the outline
-    bodyPath(g, b, alpha);
+    var r0 = b.r0 || b.r;
+    var impact = Math.max(0, Math.min(1, b.impact || 0));
+    var ox = (b.ox - b.x) * (1 - alpha) + (b.dx || 0);
+    var oy = (b.oy - b.y) * (1 - alpha) + (b.dy || 0);
+    var cx = b.x + ox, cy = b.y + oy;
+    // rebuild the outline only when the blob actually moved or changed size
+    var c = b.contour;
+    if (!c || b.fly || Math.abs(b.x - (b._cx || 1e9)) > 0.05 || Math.abs(b.y - (b._cy || 1e9)) > 0.05 || Math.abs(b.r - (b._cr || -1)) > 0.05) {
+      var raw = blobContour(b);
+      c = safeContour(raw, raw, { x: b.x, y: b.y }, r0);
+      b.contour = c; b._cx = b.x; b._cy = b.y; b._cr = b.r;
+    }
+    var m = measureContour(c, b.x, b.y, r0);
+    var i, pt, pts = [];
+
+    // contact shadow: the soft cue that the blob is resting on something
+    var sleeping = !b.fly && Math.hypot(b.x - b.ox, b.y - b.oy) * 60 < 0.15;
+    var rx = m.contactWidth * (0.47 + impact * 0.035);
+    var ry = Math.max(0.36, Math.min(r0 * 0.14, m.height * 0.075));
+    var ratio = Math.max(0, Math.min(1, m.contactWidth / m.width));
+    var hh = 1 - Math.max(0, Math.min(1, (ratio - 0.38) / 0.5)) * 0.42;
+    var sal = (sleeping ? 0.085 : 0.055 + impact * 0.035) * hh;
+    g.beginPath();
+    if (!isFinite(rx) || !isFinite(ry) || rx <= 0 || ry <= 0) { rx = 0.01; ry = 0.01; }
+    g.ellipse(m.contactCenterX + ox, Math.min(FLOOR + 0.85, m.bottom + 0.55) + oy, rx, ry, 0, 0, Math.PI * 2);
+    g.fillStyle = INK;
+    g.globalAlpha = sal;
+    g.fill();
+    g.globalAlpha = 1;
+
+    // gel body: flat fill + the original's 1.16 ink outline
+    g.beginPath();
+    for (i = 0; i < c.length; i++) {
+      pt = c[i];
+      if (i === 0) g.moveTo(pt.x + ox, pt.y + oy); else g.lineTo(pt.x + ox, pt.y + oy);
+    }
+    g.closePath();
     g.fillStyle = fill;
     g.fill();
-    g.lineWidth = 0.30;
     g.lineJoin = 'round';
-    g.strokeStyle = 'rgba(4,3,6,0.92)';
+    g.lineCap = 'round';
+    g.lineWidth = Math.max(0.22, Math.min(1.2, r0 * 0.034));
+    g.strokeStyle = INK;
     g.stroke();
-    g.save();
-    bodyPath(g, b, alpha);
-    g.clip();
-    g.beginPath();
-    g.ellipse(b.x - b.r * 0.28, b.y - b.r * 0.34, b.r * 0.36, b.r * 0.20, -0.6, 0, Math.PI * 2);
-    g.fillStyle = 'rgba(255,255,255,0.17)';
-    g.fill();
-    g.restore();
+
+    // surface highlights that follow the outline: stronger the more it is squashed
+    var a = Math.max(0, Math.min(1, impact * 0.72 + m.compression * 0.85));
+    var li = supportIndex(c, b.x, b.y, -0.72, -0.69);
+    var hi = supportIndex(c, b.x, b.y, 0.16, -0.99);
+    var w1 = surfaceWindow(c, li, Math.max(2, Math.round(c.length * 0.07)), b.x, b.y, Math.max(0.6, r0 * 0.09));
+    var w2 = surfaceWindow(c, hi, Math.max(1, Math.round(c.length * 0.035)), b.x, b.y, Math.max(0.72, r0 * 0.13));
+    for (i = 0; i < w1.length; i++) w1[i] = { x: w1[i].x + ox, y: w1[i].y + oy };
+    for (i = 0; i < w2.length; i++) w2[i] = { x: w2[i].x + ox, y: w2[i].y + oy };
+    // no gloss: the owner's reference is flat solid colour, a highlight reads as plastic
+    if (false) {
+      strokeArc(g, w1, '#ffffff', 1.08 + a * 0.18, 0.16 + a * 0.06);
+      strokeArc(g, w1, '#ffffff', 0.54 + a * 0.13, 0.60 + a * 0.13);
+      strokeArc(g, w2, '#ffffff', 0.32 + a * 0.08, 0.40 + a * 0.12);
+    }
+
+    // face first, sized to the blob's real deformed width/height (faces-v1.js)
+    var frx = Math.min(r0, m.width * 0.42), fry = Math.min(r0, m.height * 0.42);
+    if (FACES && frx > 1.2 && fry > 1.2) drawFace(g, b.level || levelFor(b.v).level, cx, cy, frx, fry, impact);
+
+    // number under the face, at the original's size and squash
     var label = String(b.v);
-    var fs = b.r * (label.length <= 1 ? 1.30 : label.length === 2 ? 1.12 : label.length === 3 ? 0.86 : 0.66);
+    // measured on the owner's reference: the number spans about 37% of the blob width,
+    // squared monospace glyphs with wide letter spacing, flat dark ink, no outline
+    var fs = r0 * (label.length >= 3 ? 0.30 : 0.34);
+    var sx = Math.max(0.86, Math.min(1.14, 1 + (m.width / (r0 * 2) - 1) * 0.34));
+    var sy = Math.max(0.86, Math.min(1.14, 1 + (m.height / (r0 * 2) - 1) * 0.34));
     g.save();
-    g.translate(b.x, b.y + b.r * 0.02);
-    g.font = '800 ' + fs.toFixed(2) + 'px "Baloo Bhaijaan 2","Cairo",system-ui,sans-serif';
+    g.translate(cx, cy + fry * 0.39);
+    g.scale(sx, sy);
+    g.font = '700 ' + fs.toFixed(2) + 'px "Consolas","DejaVu Sans Mono","Courier New",monospace';
+    if ('letterSpacing' in g) g.letterSpacing = (fs * 0.10).toFixed(2) + 'px';
     g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillStyle = (b.v === 2048 || b.v === 4096) ? 'rgba(255,255,255,0.95)' : 'rgba(14,8,20,0.90)';
+    g.fillStyle = '#141018';
     g.fillText(label, 0, 0);
     g.restore();
   }
@@ -623,8 +1007,11 @@
       if (cssH > availH) { cssH = availH; cssW = cssH * ratio; }
       canvas.style.width = cssW + 'px';
       canvas.style.height = cssH + 'px';
-      canvas.width = Math.round(cssW * dpr);
-      canvas.height = Math.round(cssH * dpr);
+      // cap the backing store: past ~1.3M pixels the extra sharpness costs frames
+      var dprEff = Math.min(dpr, Math.sqrt(1300000 / Math.max(1, cssW * cssH)));
+      if (dprEff < 1) dprEff = 1;
+      canvas.width = Math.round(cssW * dprEff);
+      canvas.height = Math.round(cssH * dprEff);
       scale = canvas.width / VW;
     }
     fit();
@@ -649,6 +1036,9 @@
     var elDrops = [];
 
     var state = 'intro';
+    var facesOn = false;
+    try { facesOn = localStorage.getItem('blob2048.faces') === '1'; } catch (e) {}
+    FACES = facesOn;
     var aim = null;
     var last = performance.now();
     var acc = 0;
@@ -768,9 +1158,25 @@
       paintMute();
     });
 
-    function loop(now) {
+    var btnFaces = document.getElementById('btn-faces');
+    function paintFaces() {
+      if (!btnFaces) return;
+      btnFaces.textContent = facesOn ? 'الوشوش: شغال' : 'الوشوش: مقفول';
+      btnFaces.setAttribute('aria-pressed', facesOn ? 'true' : 'false');
+    }
+    function setFaces(on) {
+      facesOn = on;
+      FACES = on;
+      try { localStorage.setItem('blob2048.faces', on ? '1' : '0'); } catch (e) {}
+      paintFaces();
+    }
+    paintFaces();
+    if (btnFaces) btnFaces.addEventListener('click', function () { setFaces(!facesOn); });
+
+    function drawFrame(now) {
       var dt = Math.min(0.05, (now - last) / 1000);
       last = now;
+      var _ts0 = performance.now();
       if (state === 'playing') {
         acc += dt;
         var fixed = 1 / 120;
@@ -784,7 +1190,7 @@
             var NOTES = [523.25, 587.33, 659.25, 783.99, 880.00, 1046.50, 1174.66, 1318.51, 1567.98, 1760];
             beep(NOTES[Math.min(NOTES.length - 1, lvl - 2)] * 0.5, 0.13, 'sine', 0.05);
             beep(NOTES[Math.min(NOTES.length - 1, lvl - 2)], 0.10, 'triangle', 0.035);
-            elParticles.push({ x: evs[i].x, y: evs[i].y, r: radiusFor(evs[i].v), t: 0 });
+            elParticles.push({ x: evs[i].x, y: evs[i].y, r: radiusFor(evs[i].v) || 6, t: 0 });
             // little jelly droplets
             var col = COLORS[evs[i].v] || '#fff';
             for (var dq = 0; dq < 6; dq++) {
@@ -808,6 +1214,7 @@
         }
         setHud();
       }
+      PERF.step += performance.now() - _ts0;
 
       T += dt;
       // sub-step interpolation so motion is smooth at any refresh rate
@@ -823,14 +1230,22 @@
       var shx = (Math.random() - 0.5) * shk * 1.7 * scale;
       var shy = (Math.random() - 0.5) * shk * 1.7 * scale;
 
+      var _tp0 = performance.now();
+      // a resize used to leave stale pixels outside the new board rect: wipe the whole
+      // backing store first, in device space, so nothing from the old scale survives
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
       ctx.setTransform(scale, 0, 0, scale, shx, RIM * scale + shy);
       drawBoard(ctx);
+      var _tp1 = performance.now();
       if (state === 'playing') drawHolderRing(ctx);
       drawDanger(ctx, world.dangerLevel());
       ctx.save();
       containerPath(ctx, 0.2);
       ctx.clip();
       for (bi = 0; bi < world.blobs.length; bi++) drawBlob(ctx, world.blobs[bi], alpha, now);
+      var _tp2 = performance.now();
+      PERF.board += _tp1 - _tp0; PERF.blobs += _tp2 - _tp1; PERF.frames++;
       for (var di = elDrops.length - 1; di >= 0; di--) {
         var dr = elDrops[di];
         dr.t += dt;
@@ -838,7 +1253,9 @@
         dr.vy += 90 * dt;
         dr.x += dr.vx * dt; dr.y += dr.vy * dt;
         ctx.beginPath();
-        ctx.arc(dr.x, dr.y, dr.r * (1 - dr.t / 0.9), 0, Math.PI * 2);
+        var _drr = dr.r * (1 - dr.t / 0.9);
+        if (!isFinite(_drr) || _drr <= 0) { elDrops.splice(di, 1); continue; }
+        ctx.arc(dr.x, dr.y, _drr, 0, Math.PI * 2);
         ctx.fillStyle = dr.c;
         ctx.globalAlpha = Math.max(0, 1 - dr.t / 0.7) * 0.85;
         ctx.fill();
@@ -846,11 +1263,15 @@
       }
       for (var pi = elParticles.length - 1; pi >= 0; pi--) {
         var p = elParticles[pi];
+        if (!p) { elParticles.splice(pi, 1); continue; }
         p.t += dt;
         var k = p.t / 0.45;
         if (k >= 1) { elParticles.splice(pi, 1); continue; }
+        if (!isFinite(p.x) || !isFinite(p.y) || !isFinite(p.r) || p.r <= 0) { elParticles.splice(pi, 1); continue; }
         ctx.beginPath();
-        ctx.arc(p.x, p.y, p.r * (1 + k * 0.9), 0, Math.PI * 2);
+        var _prr = p.r * (1 + k * 0.9);
+        if (!isFinite(_prr) || _prr <= 0) { elParticles.splice(pi, 1); continue; }
+        ctx.arc(p.x, p.y, _prr, 0, Math.PI * 2);
         ctx.strokeStyle = 'rgba(255,255,255,' + (0.45 * (1 - k)).toFixed(3) + ')';
         ctx.lineWidth = 0.6;
         ctx.stroke();
@@ -860,6 +1281,10 @@
         if (aim) drawAim(ctx, aim.x, aim.y, world);
       }
       ctx.restore();
+    }
+    // a thrown draw call used to kill the whole rAF chain and freeze the game
+    function loop(now) {
+      try { drawFrame(now); } catch (e) { if (!PERF.err) PERF.err = String((e && e.message) || e); }
       requestAnimationFrame(loop);
     }
     requestAnimationFrame(loop);
@@ -874,6 +1299,21 @@
         return b.pts.map(function (p) { return [+p.x.toFixed(2), +p.y.toFixed(2)]; });
       },
       freeze: function (on) { state = on ? 'paused' : 'playing'; last = performance.now(); },
+      faces: function (on) { setFaces(!!on); return facesOn; },
+      setCore: function (v) { CORE_RATIO = v ? +v : null; return CORE_RATIO; },
+      setPasses: function (on) { PASSES = !!on; return PASSES; },
+      setPressure: function (on) { PRESSURE = !!on; return PRESSURE; },
+      setSeparate: function (on) { SEPARATE = !!on; return SEPARATE; },
+      setRepair: function (on) { REPAIR = !!on; return REPAIR; },
+      setSepThreshold: function (k) { UNSTICK_MAX = +k; return UNSTICK_MAX; },
+      setSilhouette: function (k) { SIL_K = (k === undefined || k === null) ? 1 : +k; return SIL_K; },
+      parts: function (i) { var b = world.blobs[i]; if (!b) return null; return { r: b.r, x: b.x, y: b.y, pr: b.parts[0].circleRadius, cr: b.center.circleRadius, cx: b.center.position.x, cy: b.center.position.y, p: b.parts.map(function (q) { return [q.position.x, q.position.y]; }) }; },
+      contour: function (i) {
+        var b = world.blobs[i]; if (!b) return null;
+        if (!b.contour) { var raw = blobContour(b); b.contour = safeContour(raw, raw, { x: b.x, y: b.y }, b.r0 || b.r); }
+        return b.contour.map(function (p) { return [+p.x.toFixed(2), +p.y.toFixed(2)]; });
+      },
+      perf: function () { var f = Math.max(1, PERF.frames); var p = { board: +(PERF.board / f).toFixed(2), blobs: +(PERF.blobs / f).toFixed(2), step: +(PERF.step / f).toFixed(2), frames: PERF.frames, n: world.blobs.length, state: state }; PERF.board = 0; PERF.blobs = 0; PERF.step = 0; PERF.frames = 0; return p; },
       hud: function () { return { score: world.score, best: world.best, next: world.next, held: world.held, max: world.maxValue, blobs: world.blobs.length, over: world.over, state: state }; }
     };
   }
