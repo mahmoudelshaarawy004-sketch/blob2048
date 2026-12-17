@@ -17,23 +17,23 @@
   var MAX_DRAG = 24, MIN_DRAG = 3, MIN_SPEED = 96, MAX_SPEED = 260;
   var MAXV = 8192;
   var LEVELS = [
-    { level: 1, value: 1, radius: 4.6, mass: 1, score: 1, weight: 30, color: '#ff3b3f' },
-    { level: 2, value: 2, radius: 5.2, mass: 1.5, score: 2, weight: 26, color: '#ffe43b' },
-    { level: 3, value: 4, radius: 6.1, mass: 2.2, score: 4, weight: 20, color: '#4aff36' },
-    { level: 4, value: 8, radius: 6.7, mass: 3.2, score: 8, weight: 12, color: '#39efd0' },
-    { level: 5, value: 16, radius: 7.6, mass: 4.8, score: 16, weight: 7, color: '#3b86f4' },
-    { level: 6, value: 32, radius: 8.6, mass: 7, score: 32, weight: 3, color: '#9138ed' },
-    { level: 7, value: 64, radius: 9.7, mass: 10, score: 64, weight: 1.5, color: '#ff35b4' },
-    { level: 8, value: 128, radius: 10.7, mass: 14, score: 128, weight: 0.5, color: '#ff743b' },
-    { level: 9, value: 256, radius: 12.3, mass: 18.5, score: 256, weight: 0, color: '#c9ff38' },
-    { level: 10, value: 512, radius: 14.0, mass: 24, score: 512, weight: 0, color: '#4aff36' },
-    { level: 11, value: 1024, radius: 15.9, mass: 31, score: 1024, weight: 0, color: '#6c46e8' },
-    { level: 12, value: 2048, radius: 18.4, mass: 39, score: 2048, weight: 0, color: '#2a43f5' },
-    { level: 13, value: 4096, radius: 20.7, mass: 48, score: 4096, weight: 0, color: '#d425f4' },
-    { level: 14, value: 8192, radius: 23.7, mass: 58, score: 8192, weight: 0, color: '#f52a68' }
+    { level: 1, value: 1, radius: 4.6, mass: 1, score: 1, weight: 30, color: '#fbe8da' },
+    { level: 2, value: 2, radius: 5.2, mass: 1.5, score: 2, weight: 26, color: '#fbe8da' },
+    { level: 3, value: 4, radius: 6.1, mass: 2.2, score: 4, weight: 20, color: '#e4a86c' },
+    { level: 4, value: 8, radius: 6.7, mass: 3.2, score: 8, weight: 12, color: '#f47db1' },
+    { level: 5, value: 16, radius: 7.6, mass: 4.8, score: 16, weight: 7, color: '#fcf5f2' },
+    { level: 6, value: 32, radius: 8.6, mass: 7, score: 32, weight: 3, color: '#db9ee8' },
+    { level: 7, value: 64, radius: 9.7, mass: 10, score: 64, weight: 1.5, color: '#f06090' },
+    { level: 8, value: 128, radius: 10.7, mass: 14, score: 128, weight: 0.5, color: '#e4cc84' },
+    { level: 9, value: 256, radius: 12.3, mass: 18.5, score: 256, weight: 0, color: '#d86cc0' },
+    { level: 10, value: 512, radius: 14.0, mass: 24, score: 512, weight: 0, color: '#f0a8b4' },
+    { level: 11, value: 1024, radius: 15.9, mass: 31, score: 1024, weight: 0, color: '#b460e4' },
+    { level: 12, value: 2048, radius: 18.4, mass: 39, score: 2048, weight: 0, color: '#f0cca8' },
+    { level: 13, value: 4096, radius: 20.7, mass: 48, score: 4096, weight: 0, color: '#f0849c' },
+    { level: 14, value: 8192, radius: 23.7, mass: 58, score: 8192, weight: 0, color: '#fbe8da' }
   ];
   var TUNE = {
-    perimeterCount: 16, particleRadiusRatio: 0.28, coreRadiusRatio: 1.05, centerMassRatio: 0.12,
+    perimeterCount: 28, particleRadiusRatio: 0.28, coreRadiusRatio: 1.05, centerMassRatio: 0.12,
     edgeStiffness: 0.595, bendStiffness: 0.405, radialStiffness: 0.17, crossStiffness: 0.052,
     damping: 0.045, pressureAcceleration: 355, pressureDeadZone: 0.011, maxPressureError: 0.74,
     friction: 0.32, frictionStatic: 0.42, frictionAir: 0.001, restitution: 0.11
@@ -264,7 +264,7 @@
 
   World.prototype.separate = function () {
     var bs = this.blobs, n = bs.length, it, i, j;
-    for (it = 0; it < 3; it++) {
+    for (it = 0; it < 6; it++) {
       for (i = 0; i < n; i++) {
         var A = bs[i];
         if (A.dead) continue;
@@ -276,10 +276,10 @@
           // big ones are allowed to press so the pile squeezes like the original
           var rmin = Math.min(A.r, B.r), rmax = Math.max(A.r, B.r);
           // a small blob may not slide under a much bigger one (that is what showed as a sliver)
-          var sk = (rmax > rmin * 1.6) ? 0.88 : ((A.r < 11.2 || B.r < 11.2) ? 0.72 : SEP_K);
+          var sk = (rmax > rmin * 1.6) ? 1.0 : SEP_K;
           var want = (A.r + B.r) * sk;
           if (d >= want) continue;
-          var push = (want - d) * 0.25, ux = dx / d, uy = dy / d;
+          var push = (want - d) * 0.5, ux = dx / d, uy = dy / d;
           // never push a blob through a wall: clamp the move to the legal centre band
           var ax = clampBand(A.x - ux * push, WALL + A.r0, VW - WALL - A.r0) - A.x;
           var ay = clampBand(A.y - uy * push, WALL + A.r0, FLOOR - A.r0) - A.y;
@@ -338,15 +338,72 @@
   World.prototype.guard = function (b) {
     if (b.dead || b.fly || !b.parts || !b.parts.length) return;
     var n = b.parts.length, i, p, pr = b.parts[0].circleRadius;
+    // which beads are pressed against a neighbour or a wall: those corners stay sharp,
+    // the free ones get rounded a little (the original is a smooth arc in the open)
+    if (!b.contact || b.contact.length !== n) b.contact = new Array(n);
+    for (i = 0; i < n; i++) {
+      var q = b.parts[i].position, hit = false;
+      if (q.x - pr < WALL + pr * 1.5 || q.x + pr > VW - WALL - pr * 1.5 || q.y + pr > FLOOR - pr * 1.5) hit = true;
+      if (!hit) {
+        for (var jj = 0; jj < this.blobs.length; jj++) {
+          var ob = this.blobs[jj];
+          if (ob === b || ob.dead) continue;
+          var ddx = q.x - ob.x, ddy = q.y - ob.y, rr2 = ob.r + pr * 1.6;
+          if (ddx * ddx + ddy * ddy < rr2 * rr2) { hit = true; break; }
+        }
+      }
+      b.contact[i] = hit;
+    }
+    if (!b.contactWith || b.contactWith.length !== n) b.contactWith = new Array(n);
+    for (i = 0; i < n; i++) {
+      var qw = b.parts[i].position, bw = -1, bd2 = 1e9;
+      for (var jw = 0; jw < this.blobs.length; jw++) {
+        var ow = this.blobs[jw];
+        if (ow === b || ow.dead) continue;
+        var dxw = qw.x - ow.x, dyw = qw.y - ow.y, dw = Math.hypot(dxw, dyw) - ow.r;
+        if (dw < bd2) { bd2 = dw; bw = jw; }
+      }
+      b.contactWith[i] = (bw >= 0 && bd2 < pr * 0.55) ? bw : -1;
+    }
     var minX = 1e9, maxX = -1e9, minY = 1e9, maxY = -1e9;
     for (i = 0; i < n; i++) { p = b.parts[i].position;
       if (p.x < minX) minX = p.x; if (p.x > maxX) maxX = p.x;
       if (p.y < minY) minY = p.y; if (p.y > maxY) maxY = p.y; }
-    var w = Math.max(0.001, maxX - minX), h = Math.max(0.001, maxY - minY);
-    var cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
+    // v29: the floor must hold on the blob's own axis, not on the screen axes - a stick that
+    // lies diagonally has a square bounding box and used to slip through this guard
+    var bi = 0, bj = 1, bd2 = -1;
+    for (i = 0; i < n; i++) for (var j2 = i + 1; j2 < n; j2++) {
+      var ax0 = b.parts[i].position, ay0 = b.parts[j2].position;
+      var dd2 = (ax0.x - ay0.x) * (ax0.x - ay0.x) + (ax0.y - ay0.y) * (ax0.y - ay0.y);
+      if (dd2 > bd2) { bd2 = dd2; bi = i; bj = j2; }
+    }
+    var ux = b.parts[bi].position.x - b.parts[bj].position.x;
+    var uy = b.parts[bi].position.y - b.parts[bj].position.y;
+    var ul = Math.hypot(ux, uy) || 1; ux /= ul; uy /= ul;
+    var vx = -uy, vy = ux, umin = 1e9, umax = -1e9, vmin = 1e9, vmax = -1e9;
+    for (i = 0; i < n; i++) {
+      p = b.parts[i].position;
+      var pu = p.x * ux + p.y * uy, pv = p.x * vx + p.y * vy;
+      if (pu < umin) umin = pu; if (pu > umax) umax = pu;
+      if (pv < vmin) vmin = pv; if (pv > vmax) vmax = pv;
+    }
+    var w = Math.max(0.001, umax - umin), h = Math.max(0.001, vmax - vmin);
+    var cxs = ((umin + umax) / 2) * ux + ((vmin + vmax) / 2) * vx;
+    var cys = ((umin + umax) / 2) * uy + ((vmin + vmax) / 2) * vy;
+    var cx = cxs, cy = cys;
     var k = 0, axis = 1;
     if (h / w < MIN_ASP) { k = (MIN_ASP * w - h) * 0.5; axis = 1; }
     else if (h / w > MAX_ASP) { k = (h / MAX_ASP - w) * 0.5; axis = 0; }
+    if (k > 0.002 && axis === 1) {
+      // push along the minor axis v: away from the blob's own centre line
+      var vm = (vmin + vmax) / 2;
+      for (i = 0; i < n; i++) {
+        p = b.parts[i].position;
+        var pv2 = p.x * vx + p.y * vy, side = (pv2 >= vm) ? 1 : -1;
+        p.x += vx * k * side * 0.85; p.y += vy * k * side * 0.85;
+      }
+      k = 0;
+    }
     if (k > 0.002) {
       var half = (axis ? h : w) * 0.5 + 0.001;
       for (i = 0; i < n; i++) {
@@ -359,13 +416,70 @@
         if (axis) M.Body.translate(p, { x: 0, y: sgn * mv }); else M.Body.translate(p, { x: sgn * mv, y: 0 });
       }
     }
+    // v13: a blob may not be flattened below 45% of its own diameter in either direction
+    var D2 = 2 * (b.r0 || b.r);
+    var ww = Math.max(0.001, maxX - minX) + 2 * pr;
+    var hh = Math.max(0.001, maxY - minY) + 2 * pr;
+    var floorDim = 0.45 * D2;
+    var kx = hh === hh ? 0 : 0, ky = 0;
+    if (hh < floorDim) ky = Math.min(0.22, (floorDim - hh) * 0.45);
+    if (ww < floorDim) kx = Math.min(0.22, (floorDim - ww) * 0.45);
+    if (kx > 0.002 || ky > 0.002) {
+      var hx = Math.max(0.001, (maxX - minX) * 0.5), hy = Math.max(0.001, (maxY - minY) * 0.5);
+      for (i = 0; i < n; i++) {
+        p = b.parts[i];
+        var ex = p.position.x - cx, ey = p.position.y - cy;
+        var fx = Math.min(1, Math.abs(ex) / hx), fy = Math.min(1, Math.abs(ey) / hy);
+        var mx = kx * fx * (ex >= 0 ? 1 : -1), my = ky * fy * (ey >= 0 ? 1 : -1);
+        if (Math.abs(mx) > 0.001 || Math.abs(my) > 0.001) M.Body.translate(p, { x: mx, y: my });
+      }
+    }
+    // a blob crushed into a corner has a fine bounding box but almost no area: push the whole
+    // body out toward free space (upward bias) instead of letting it become a wedge
+    var A2 = 0;
+    for (i = 0; i < n; i++) {
+      var pa2 = b.parts[i].position, pb2 = b.parts[(i + 1) % n].position;
+      A2 += pa2.x * pb2.y - pb2.x * pa2.y;
+    }
+    A2 = Math.abs(A2) * 0.5;
+    var rest2 = b.area0 || (Math.PI * D2 * D2 / 4);
+    if (rest2 > 1 && A2 < 0.78 * rest2) {
+      var nx2 = 0, ny2 = -0.7, j4;
+      for (j4 = 0; j4 < this.blobs.length; j4++) {
+        var ob2 = this.blobs[j4];
+        if (ob2 === b || ob2.dead) continue;
+        var ddx2 = b.x - ob2.x, ddy2 = b.y - ob2.y, dd2 = Math.hypot(ddx2, ddy2) || 1;
+        if (dd2 < b.r + ob2.r + 1.5) { nx2 += ddx2 / dd2; ny2 += ddy2 / dd2; }
+      }
+      // free space is above the pile: bias the escape upward so a small blob climbs out of a pocket
+      // no blob may sit below 75% of its own area: grow the ring back (up to 8% a step) and
+      // nudge it upward so it climbs out of the pocket instead of being pinned in it
+      var grow = Math.min(1.14, Math.sqrt(0.78 * rest2 / Math.max(0.001, A2)));
+      if (grow > 1.001) {
+        for (i = 0; i < n; i++) {
+          var gp = b.parts[i].position;
+          var gx = gp.x - b.x, gy = gp.y - b.y;
+          if (Math.abs(gx) + Math.abs(gy) < 1e-6) continue;
+          M.Body.translate(b.parts[i], { x: gx * (grow - 1), y: gy * (grow - 1) });
+        }
+      }
+      var mv3 = Math.min(0.45, (0.75 * rest2 - A2) / rest2 * 1.8);
+      var liftX = nx2 * 0.15;
+      var L2 = Math.hypot(liftX, 1) || 1;
+      this.translate(b, liftX / L2 * mv3, -1 / L2 * mv3);
+    }
+
+    // and a blob pressed into a wall is pushed back inside whole, never shaved flat on it
+    var needX = 0, needY = 0;
     for (i = 0; i < n; i++) {
       p = b.parts[i].position;
-      var dx = 0, dy = 0;
-      if (p.x - pr < WALL) dx = (WALL + pr) - p.x;
-      else if (p.x + pr > VW - WALL) dx = (VW - WALL - pr) - p.x;
-      if (p.y + pr > FLOOR) dy = (FLOOR - pr) - p.y;
-      if (dx || dy) M.Body.translate(b.parts[i], { x: dx, y: dy });
+      if (p.x - pr < WALL) needX = Math.max(needX, (WALL + pr) - p.x);
+      else if (p.x + pr > VW - WALL) needX = Math.min(needX, (VW - WALL - pr) - p.x);
+      if (p.y + pr > FLOOR) needY = Math.min(needY, (FLOOR - pr) - p.y);
+    }
+    if (Math.abs(needX) > 0.01 || Math.abs(needY) > 0.01) {
+      var cx3 = Math.max(-0.7, Math.min(0.7, needX)), cy3 = Math.max(-0.7, Math.min(0.7, needY));
+      this.translate(b, cx3, cy3);
     }
     this.refresh(b);
   };
@@ -427,6 +541,7 @@
       this.acc -= 1 / 60;
       if (SEPARATE) this.separate();   // measured better than the particle pass, see notes
       for (i = 0; i < this.blobs.length; i++) { this.guard(this.blobs[i]); this.repair(this.blobs[i]); }
+      if (SEPARATE) this.separate();   // enforce the gap AFTER the guards push bodies around
       if (this.pendingRebuild && this.pendingRebuild.length) {
         var pr = this.pendingRebuild; this.pendingRebuild = [];
         for (i = 0; i < pr.length; i++) {
@@ -539,20 +654,32 @@
                            // walls and into neighbours; the constraint ring holds area on its own
                            // (measured minArea 103% without it, 35-90% with it)
   var SEPARATE = true;     // un-nest pass
-  var SEP_K = 0.62;        // unused by the particle pass; kept for the rig
+  var SEP_K = 0.92;        // unused by the particle pass; kept for the rig
   var UNSTICK_MAX = 0.5;   // cap on how far one particle may be moved per pass
   var REPAIR = false;      // whole-body containment clamp: off. Every translate fired inside a
                            // pile and pushed blobs into each other (draw overlap 105% with it,
                            // 0% without). The walls hold the sides and the floor; the only leak is
                            // the top, which is past the danger line (game already over).
-  var INK = '#111111';
+  var INK = '#170918';
   // the real game's outline is a darker shade of the blob's own colour, not black
+  function shadeHex(hex, k) {
+    var h = String(hex || '').replace('#', '');
+    if (h.length !== 6) return hex;
+    var r = Math.min(255, Math.round(parseInt(h.substr(0,2),16) * k));
+    var g2 = Math.min(255, Math.round(parseInt(h.substr(2,2),16) * k));
+    var b = Math.min(255, Math.round(parseInt(h.substr(4,2),16) * k));
+    return 'rgb(' + r + ',' + g2 + ',' + b + ')';
+  }
   function inkFor(hex) {
     var h = String(hex || '').replace('#', '');
     if (h.length !== 6) return INK;
     var r = parseInt(h.substr(0, 2), 16), g = parseInt(h.substr(2, 2), 16), b = parseInt(h.substr(4, 2), 16);
-    var k = 0.22;
-    return 'rgb(' + Math.round(r * k) + ',' + Math.round(g * k) + ',' + Math.round(b * k) + ')';
+    var k = 0.56;
+    var mx = Math.max(r, g, b) || 1, sat = 1.25;
+    var rr = Math.min(255, r + (r - mx) * (sat - 1) * 0.5) * k;
+    var gg = Math.min(255, g + (g - mx) * (sat - 1) * 0.5) * k;
+    var bb = Math.min(255, b + (b - mx) * (sat - 1) * 0.5) * k;
+    return 'rgb(' + Math.round(rr) + ',' + Math.round(gg) + ',' + Math.round(bb) + ')';
   }
   var FACES = false;   // faces-v1 expression layer, off until the owner confirms
   var SIL_K = 0.5;          // silhouette offset as a multiple of particleRadius (owner approved 0.5)
@@ -669,9 +796,73 @@
       }
       if (simpleContour(ring)) break;
     }
-    var sm = catmull(ring, 2, 0.35);
-    if (simpleContour(sm)) return sm;
-    sm = catmull(ring, 2, 0.14);
+    // v31: Chaikin corner cutting must run on the COARSE particle ring. Run on the dense ring
+    // below it does nothing - cutting corners of sub-pixel segments reproduces the same shape.
+    // Three passes turn the 28-gon into a soft curve; a run of points shared with the same
+    // neighbour stays on its own straight line, so flat contact faces survive.
+    var cf = [], ci;
+    for (ci = 0; ci < ring.length; ci++) cf.push((b.contactWith && b.contactWith[ci] >= 0) ? b.contactWith[ci] : -1);
+    var flats0 = [];
+    for (ci = 0; ci < ring.length; ci++) {
+      var cj = (ci + 1) % ring.length;
+      if (cf[ci] >= 0 && cf[ci] === cf[cj]) flats0.push({ ax: ring[ci].x, ay: ring[ci].y, bx: ring[cj].x, by: ring[cj].y });
+    }
+    for (var pass = 0; pass < 4; pass++) {
+      var nring = [], ncf = [], Lr = ring.length;
+      for (ci = 0; ci < Lr; ci++) {
+        var a0 = ring[ci], a1 = ring[(ci + 1) % Lr], f0 = cf[ci], f1 = cf[(ci + 1) % Lr];
+        var same = (f0 >= 0 && f0 === f1);
+        nring.push({ x: a0.x * 0.75 + a1.x * 0.25, y: a0.y * 0.75 + a1.y * 0.25 }); ncf.push(same ? f0 : -1);
+        nring.push({ x: a0.x * 0.25 + a1.x * 0.75, y: a0.y * 0.25 + a1.y * 0.75 }); ncf.push(same ? f0 : -1);
+      }
+      ring = nring; cf = ncf;
+    }
+    // Chaikin pulls the outline in a little: give the area back before drawing
+    var gx = 0, gy = 0, gc = ring.length, gm;
+    for (gm = 0; gm < gc; gm++) { gx += ring[gm].x; gy += ring[gm].y; }
+    gx /= gc; gy /= gc;
+    for (gm = 0; gm < gc; gm++) {
+      ring[gm].x = gx + (ring[gm].x - gx) * 1.015;
+      ring[gm].y = gy + (ring[gm].y - gy) * 1.015;
+    }
+    // flat contact faces: Chaikin already keeps a collinear run on its own line, so only the
+    // points strictly inside a run are nudged back - snapping the run's ends too would rebuild
+    // the sharp corner that Chaikin just removed
+    for (gm = 0; gm < gc; gm++) {
+      var qp = ring[gm];
+      for (var fsi = 0; fsi < flats0.length; fsi++) {
+        var f = flats0[fsi];
+        var vx2 = f.bx - f.ax, vy2 = f.by - f.ay, L2 = vx2 * vx2 + vy2 * vy2;
+        if (L2 < 1e-6) continue;
+        var t2 = ((qp.x - f.ax) * vx2 + (qp.y - f.ay) * vy2) / L2;
+        if (t2 < 0.12 || t2 > 0.88) continue;
+        var px2 = f.ax + vx2 * t2, py2 = f.ay + vy2 * t2;
+        if (Math.hypot(qp.x - px2, qp.y - py2) < 0.12) { qp.x = px2; qp.y = py2; break; }
+      }
+    }
+    var rounded = ring;
+    var ded = [], k2;
+    for (k2 = 0; k2 < rounded.length; k2++) {
+      var pk = rounded[k2], pl = ded.length ? ded[ded.length - 1] : null;
+      if (!pl || Math.hypot(pk.x - pl.x, pk.y - pl.y) > 0.02) ded.push(pk);
+    }
+    if (ded.length > 8) rounded = ded;
+    ring = rounded;
+    var sm2 = [], N2 = rounded.length, s2, t2;
+    for (s2 = 0; s2 < N2; s2++) {
+      var q0 = rounded[(s2 - 1 + N2) % N2], q1 = rounded[s2], q2 = rounded[(s2 + 1) % N2];
+      var m0 = { x: (q0.x + q1.x) / 2, y: (q0.y + q1.y) / 2 };
+      var m1 = { x: (q1.x + q2.x) / 2, y: (q1.y + q2.y) / 2 };
+      for (t2 = 0; t2 < 2; t2++) {
+        var u2 = t2 / 2, v2 = 1 - u2;
+        sm2.push({ x: v2 * v2 * m0.x + 2 * v2 * u2 * q1.x + u2 * u2 * m1.x,
+                   y: v2 * v2 * m0.y + 2 * v2 * u2 * q1.y + u2 * u2 * m1.y });
+      }
+    }
+    if (sm2.length > 12) ring = sm2;
+    // v10: the original draws the bead chain as straight segments (flat faces, sharp corners);
+    // any Catmull-Rom pass rounds the facets away, so the ring itself is the silhouette
+    var sm = catmull(ring, 1, 0.14);
     if (simpleContour(sm)) return sm;
     return ring;
   }
@@ -808,9 +999,12 @@
     '9': ['01110','10001','10001','01111','00001','00010','01100']
   };
   // text is drawn on a 5x7 grid with a 2px gap; cap height 2.2 units, like the original
-  function drawPixelNumber(g, text, cx, cy, rot, ink) {
-    var px = 2.2 / 7, adv = 7 * px;
-    var w = text.length * adv - 2 * px, x0 = cx - w / 2, y0 = cy - 3.5 * px;
+  function drawPixelNumber(g, text, cx, cy, rot, ink, maxW) {
+    var px = 4.4 / 7, adv = 7 * px;
+    var w = text.length * adv - 2 * px;
+    // v28: a squeezed blob can be narrower than its own label - shrink the glyph instead of spilling
+    if (maxW && w + px * 0.6 > maxW) { var sf = maxW / (w + px * 0.6); px *= sf; adv = 7 * px; w = text.length * adv - 2 * px; }
+    var x0 = cx - w / 2, y0 = cy - 3.5 * px;
     g.save();
     g.translate(cx, cy);
     if (rot) g.rotate(rot);
@@ -823,7 +1017,7 @@
         var row = rows[r];
         for (var c = 0; c < 5; c++) {
           if (row.charAt(c) !== '1') continue;
-          g.fillRect(x0 + i * adv + c * px, y0 + r * px, px * 1.02, px * 1.02);
+          g.fillRect(x0 + i * adv + c * px, y0 + r * px, px * 1.58, px * 1.58);
         }
       }
     }
@@ -869,11 +1063,18 @@
       if (i === 0) g.moveTo(pt.x + ox, pt.y + oy); else g.lineTo(pt.x + ox, pt.y + oy);
     }
     g.closePath();
-    g.fillStyle = fill;
+    var grd = g.createLinearGradient(0, m.minY + oy, 0, m.maxY + oy);
+    grd.addColorStop(0, shadeHex(fill, 1.12));
+    grd.addColorStop(0.55, fill);
+    grd.addColorStop(1, shadeHex(fill, 0.95));
+    g.fillStyle = grd;
     g.fill();
-    g.lineJoin = 'round';
-    g.lineCap = 'round';
-    g.lineWidth = Math.max(0.22, Math.min(1.2, r0 * 0.034));
+    // v11: the video's outline is ~0.45% of the board width (3px at 607px) and its corners are
+    // sharp, so a miter join at a thinner stroke than v10's round join
+    g.lineJoin = 'miter';
+    g.miterLimit = 2;
+    g.lineCap = 'butt';
+    g.lineWidth = Math.max(0.30, Math.min(0.55, r0 * 0.022));
     g.strokeStyle = inkFor(fill);
     g.stroke();
 
@@ -898,36 +1099,52 @@
 
     // number under the face, at the original's size and squash
     var label = String(b.v);
-    // measured on the owner's reference: the number spans about 37% of the blob width,
-    // squared monospace glyphs with wide letter spacing, flat dark ink, no outline
-    var fs = 3.0;   // v8: constant, measured 2.4% of board width on the real game
-    // the number keeps a fixed size (no squash stretch) and turns with the body
-    var rot = 0;
-    if (b.parts && b.parts.length > 2 && b.center) {
-      var n0 = b.parts.length, s0 = 0, c0 = 0, cc = b.center.position;
-      for (i = 0; i < n0; i++) {
-        var q0 = b.parts[i].position;
-        var a0 = Math.atan2(q0.y - cc.y, q0.x - cc.x) - (i / n0 * Math.PI * 2);
-        s0 += Math.sin(a0); c0 += Math.cos(a0);
+    // v28: the video's digits are one flat near-black plum on every blob colour, not a
+    // shade of the blob itself (sampled darkest pixel inside the 2048 blob = #170918)
+    // v28b: keep the label inside the blob's real width at its own row - a wedge or a
+    // blob squashed against a wall is narrower than its bounding box
+    // v28d: put the label on the blob's widest horizontal band, so a blob squeezed under a
+    // neighbour still gets a row wide enough for its digits
+    var rot = 0, lw = -1, lcx = cx, lrow = b.y, band = Math.max(1.2, r0 * 0.16), k, blo, bhi;
+    // only sample the middle of the blob: a row near the very top or bottom edge is wide but
+    // the outline is thin there, so the glyph would be clipped to a sliver
+    for (k = 0; k <= 6; k++) {
+      var ry = m.minY + (m.maxY - m.minY) * (0.2 + 0.6 * (k / 6));
+      blo = 1e9; bhi = -1e9;
+      for (i = 0; i < c.length; i++) {
+        pt = c[i];
+        if (Math.abs(pt.y - ry) <= band) { if (pt.x < blo) blo = pt.x; if (pt.x > bhi) bhi = pt.x; }
       }
-      var rr0 = Math.atan2(s0, c0);
-      var sp0 = Math.hypot(b.center.velocity.x, b.center.velocity.y);
-      var kk0 = Math.max(0, Math.min(1, (sp0 - 0.15) / 0.55));
-      rot = isFinite(rr0) ? rr0 * kk0 : 0;
+      if (bhi > blo && (bhi - blo) > lw) { lw = bhi - blo; lcx = (blo + bhi) * 0.5; lrow = ry; }
     }
-    drawPixelNumber(g, label, cx, cy, rot, inkFor(fill));
+    if (lw <= 0) { lw = m.width; lcx = cx; lrow = b.y; }
+    // vertical room: the contour is a coarse polygon, so a narrow slice of it gives a
+    // meaningless extent - use the blob's measured height instead
+    var th = m.height;
+    var px0 = 4.4 / 7, natW = label.length * 7 * px0 - 2 * px0, natH = 7 * px0;
+    // v29: the number spans 0.28 of the blob's width (the video's own "2048" measures 0.25),
+    // and is additionally capped by what actually fits inside the outline - never cut, never outside
+    var maxW = Math.min(lw * 0.28, lw * 0.96, th * 0.96 * (natW / natH));
+    // v28c: never let a digit spill off its own blob onto the board or a neighbour
+    g.save();
+    g.beginPath();
+    for (i = 0; i < c.length; i++) { pt = c[i]; if (i === 0) g.moveTo(pt.x + ox, pt.y + oy); else g.lineTo(pt.x + ox, pt.y + oy); }
+    g.closePath();
+    g.clip();
+    drawPixelNumber(g, label, lcx + ox, (lrow + cy) * 0.5 + oy, rot, INK, maxW);
+    g.restore();
   }
 
   function containerPath(g, inset) {
-    var i = inset || 0, r = 2.6 + i, c = CHAM + i;
+    var i = inset || 0, r = 2.6 + i;
     g.beginPath();
     g.moveTo(i + r, i);
     g.lineTo(VW - i - r, i);
     g.quadraticCurveTo(VW - i, i, VW - i, i + r);
-    g.lineTo(VW - i, VH - i - c);
-    g.lineTo(VW - i - c, VH - i);
-    g.lineTo(i + c, VH - i);
-    g.lineTo(i, VH - i - c);
+    g.lineTo(VW - i, VH - i - r);
+    g.quadraticCurveTo(VW - i, VH - i, VW - i - r, VH - i);
+    g.lineTo(i + r, VH - i);
+    g.quadraticCurveTo(i, VH - i, i, VH - i - r);
     g.lineTo(i, i + r);
     g.quadraticCurveTo(i, i, i + r, i);
     g.closePath();
@@ -952,7 +1169,7 @@
 
   // the rim colour is a skin value: the owner's screenshot measures #3a3a3a for the
   // neon skin, the video's skin paints it in its own accent (pink)
-  var FRAME = '#3a3a3a', FRAME_EDGE = '#4c4c4c';
+  var FRAME = '#f47eb2', FRAME_EDGE = '#f892c0';
   function drawBoard(g) {
     g.clearRect(-1, -RIM - 1, VW + 2, VH + RIM + 2);
     // top rim bar (the clamp the blob hangs from)
@@ -963,9 +1180,11 @@
     g.fill();
     g.restore();
     // container body
+    // v21: the video's playfield is a dark plum, lighter at the top, never black
     var grad = g.createLinearGradient(0, 0, 0, VH);
-    grad.addColorStop(0, '#000000');
-    grad.addColorStop(1, '#07070a');
+    grad.addColorStop(0, '#241025');
+    grad.addColorStop(0.55, '#1c0c1e');
+    grad.addColorStop(1, '#170918');
     containerPath(g, 0);
     g.fillStyle = FRAME;
     g.fill();
@@ -979,6 +1198,7 @@
   }
 
   function drawDanger(g, danger) {
+    return;   // v25: the video has no dashed line, the queue is separated by empty space
     var a = 0.16 + danger * 0.5;
     g.save();
     g.setLineDash([2.6, 2.2]);
@@ -992,6 +1212,7 @@
   }
 
   function drawHolderRing(g) {
+    return;   // v22: no camera-like dot above the board; the video has only the board
     var y = -RIM * 0.55;
     g.save();
     g.beginPath();
@@ -1369,6 +1590,7 @@
       containerPath(ctx, 0.2);
       ctx.clip();
       for (bi = 0; bi < world.blobs.length; bi++) drawBlob(ctx, world.blobs[bi], alpha, now);
+
       var _tp2 = performance.now();
       PERF.board += _tp1 - _tp0; PERF.blobs += _tp2 - _tp1; PERF.frames++;
       for (var di = elDrops.length - 1; di >= 0; di--) {
