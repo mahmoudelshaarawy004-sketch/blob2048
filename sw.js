@@ -1,5 +1,5 @@
 /* بلوب 2048 — service worker (v2: الشبكة الأول للصفحة، والكاش للباقي) */
-var CACHE = 'blob2048-v9';
+var CACHE = 'blob2048-v10';
 var ASSETS = ['./', './index.html', './app.js', './manifest.webmanifest', './icon.svg'];
 
 self.addEventListener('install', function (e) {
