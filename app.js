@@ -7,30 +7,30 @@
 
   // the original's exact world: 100 x 177.78, wallLeft 4, wallRight 96, floor 170,
   // launchY 18, dangerY 35 — so every physics number applies without conversion
-  var VW = 100, VH = 113;
-  var WALL = 4;
+  var VW = 100, VH = 107;
+  var WALL = 3.7;   // the real game's rim is 24px on a 667px frame = 3.6-3.7%
   var RIM = 4;
   var CHAM = 7;
-  var FLOOR = 108;
+  var FLOOR = 102;
   var DANGER_Y = 22.2;
   var HOLDER = { x: VW / 2, y: 11.4 };
   var MAX_DRAG = 24, MIN_DRAG = 3, MIN_SPEED = 96, MAX_SPEED = 260;
   var MAXV = 8192;
   var LEVELS = [
-    { level: 1, value: 1, radius: 6, mass: 1, score: 1, weight: 30, color: '#ff3b3f' },
-    { level: 2, value: 2, radius: 7.5, mass: 1.5, score: 2, weight: 26, color: '#ffe43b' },
-    { level: 3, value: 4, radius: 9.1, mass: 2.2, score: 4, weight: 20, color: '#4aff36' },
-    { level: 4, value: 8, radius: 10.9, mass: 3.2, score: 8, weight: 12, color: '#39efd0' },
-    { level: 5, value: 16, radius: 13, mass: 4.8, score: 16, weight: 7, color: '#3b86f4' },
-    { level: 6, value: 32, radius: 15.5, mass: 7, score: 32, weight: 3, color: '#9138ed' },
-    { level: 7, value: 64, radius: 18.5, mass: 10, score: 64, weight: 1.5, color: '#ff35b4' },
-    { level: 8, value: 128, radius: 22, mass: 14, score: 128, weight: 0.5, color: '#ff743b' },
-    { level: 9, value: 256, radius: 24.5, mass: 18.5, score: 256, weight: 0, color: '#c9ff38' },
-    { level: 10, value: 512, radius: 27, mass: 24, score: 512, weight: 0, color: '#4aff36' },
-    { level: 11, value: 1024, radius: 30, mass: 31, score: 1024, weight: 0, color: '#6c46e8' },
-    { level: 12, value: 2048, radius: 33, mass: 39, score: 2048, weight: 0, color: '#2a43f5' },
-    { level: 13, value: 4096, radius: 36, mass: 48, score: 4096, weight: 0, color: '#d425f4' },
-    { level: 14, value: 8192, radius: 39, mass: 58, score: 8192, weight: 0, color: '#f52a68' }
+    { level: 1, value: 1, radius: 4.6, mass: 1, score: 1, weight: 30, color: '#ff3b3f' },
+    { level: 2, value: 2, radius: 5.2, mass: 1.5, score: 2, weight: 26, color: '#ffe43b' },
+    { level: 3, value: 4, radius: 6.1, mass: 2.2, score: 4, weight: 20, color: '#4aff36' },
+    { level: 4, value: 8, radius: 6.7, mass: 3.2, score: 8, weight: 12, color: '#39efd0' },
+    { level: 5, value: 16, radius: 7.6, mass: 4.8, score: 16, weight: 7, color: '#3b86f4' },
+    { level: 6, value: 32, radius: 8.6, mass: 7, score: 32, weight: 3, color: '#9138ed' },
+    { level: 7, value: 64, radius: 9.7, mass: 10, score: 64, weight: 1.5, color: '#ff35b4' },
+    { level: 8, value: 128, radius: 10.7, mass: 14, score: 128, weight: 0.5, color: '#ff743b' },
+    { level: 9, value: 256, radius: 12.3, mass: 18.5, score: 256, weight: 0, color: '#c9ff38' },
+    { level: 10, value: 512, radius: 14.0, mass: 24, score: 512, weight: 0, color: '#4aff36' },
+    { level: 11, value: 1024, radius: 15.9, mass: 31, score: 1024, weight: 0, color: '#6c46e8' },
+    { level: 12, value: 2048, radius: 18.4, mass: 39, score: 2048, weight: 0, color: '#2a43f5' },
+    { level: 13, value: 4096, radius: 20.7, mass: 48, score: 4096, weight: 0, color: '#d425f4' },
+    { level: 14, value: 8192, radius: 23.7, mass: 58, score: 8192, weight: 0, color: '#f52a68' }
   ];
   var TUNE = {
     perimeterCount: 16, particleRadiusRatio: 0.28, coreRadiusRatio: 1.05, centerMassRatio: 0.12,
@@ -78,7 +78,7 @@
     this.over = false; this.dangerTimer = 0; this.maxValue = 1;
     this.launches = 0; this.merges = 0; this.time = 0; this.acc = 0;
     this.events = []; this.shake = 0;
-    this.held = this.pickValue(); this.next = this.pickValue();
+    this.held = this.pickValue(); this.next = this.pickValue(); this.next2 = this.pickValue();
 
     var engine = M.Engine.create();
     engine.gravity.x = 0; engine.gravity.y = 1; engine.gravity.scale = 0.001;
@@ -136,9 +136,9 @@
     for (i = 0; i < n; i++) M.Body.setMass(parts[i], partM);
 
     // the original's two soft-body tunings: Xr for the smallest blobs, Gd for the rest
-    var prof = r <= 11.2
+    var prof = SOFT || (r <= 11.2
       ? { pr: 0.17, core: 0.72, e: 0.95, b: 0.80, ra: 0.42, cr: 0.10 }
-      : { pr: 0.18, core: 0.62, e: 0.595, b: 0.405, ra: 0.17, cr: 0.052 };
+      : { pr: 0.18, core: 0.62, e: 0.22, b: 0.14, ra: 0.07, cr: 0.020 });
     var cons = [], chord = 2 * r * Math.sin(Math.PI / n), chord2 = 2 * r * Math.sin(2 * Math.PI / n);
     for (i = 0; i < n; i++) {
       cons.push(M.Constraint.create({ bodyA: parts[i], bodyB: parts[(i + 1) % n], length: chord, stiffness: prof.e, damping: TUNE.damping }));
@@ -162,20 +162,17 @@
 
   World.prototype.launch = function (dx, dy) {
     if (this.over) return null;
-    var s = Math.sqrt(dx * dx + dy * dy), vx, vy;
-    if (s < MIN_DRAG) { vx = 0; vy = MIN_SPEED; }
-    else {
-      var o = Math.max(0, Math.min(1, (Math.min(MAX_DRAG, s) - MIN_DRAG) / (MAX_DRAG - MIN_DRAG)));
-      var p = powerCurve(o);
-      var sp = (MIN_SPEED + (MAX_SPEED - MIN_SPEED) * p) * (dy < 0 ? 0.78 : 1);
-      vx = dx / s * sp; vy = dy / s * sp;
-    }
-    var b = this.addBlob(HOLDER.x, this.holderY(), this.held, 0, 0);
-    // the original's shot travels at a near constant speed (measured 237 -> 253 u/s)
-    // and only becomes a physics body when it reaches the pile
-    b.fly = { vx: vx, vy: vy, t: 0, off: 0 };
+    var r = radiusFor(this.held), sx = HOLDER.x, sy = this.holderY();
+    // v8: the piece travels to the point you picked and lands there (the real game's
+    // arrow goes from the queue to a dot on the board, and the pile packs because of it)
+    var tx = Math.max(WALL + r, Math.min(VW - WALL - r, sx + dx));
+    var ty = Math.max(WALL + r, Math.min(FLOOR - r, sy + dy));
+    if (ty < sy + 2) ty = Math.min(FLOOR - r, sy + 2);
+    var dist = Math.hypot(tx - sx, ty - sy);
+    var b = this.addBlob(sx, sy, this.held, 0, 0);
+    b.fly = { sx: sx, sy: sy, tx: tx, ty: ty, t: 0, dur: Math.max(0.10, Math.min(0.46, dist / 300)), px: sx, py: sy };
     this.launches++;
-    this.held = this.next; this.next = this.pickValue();
+    this.held = this.next; this.next = this.next2; this.next2 = this.pickValue();
     return b;
   };
 
@@ -275,7 +272,10 @@
           var B = bs[j];
           if (B.dead) continue;
           var dx = B.x - A.x, dy = B.y - A.y, d = Math.hypot(dx, dy) || 0.0001;
-          var want = (A.r + B.r) * SEP_K;
+          // small blobs keep the old gap (they nest through each other otherwise);
+          // big ones are allowed to press so the pile squeezes like the original
+          var sk = (A.r < 11.2 || B.r < 11.2) ? 0.72 : SEP_K;
+          var want = (A.r + B.r) * sk;
           if (d >= want) continue;
           var push = (want - d) * 0.25, ux = dx / d, uy = dy / d;
           // never push a blob through a wall: clamp the move to the legal centre band
@@ -299,12 +299,14 @@
       var b = this.blobs[i];
       if (b.dead) continue;
       if (!b.fly) { b.dx = 0; b.dy = 0; continue; }
-      var f = b.fly, sp0 = Math.hypot(f.vx, f.vy) || 1;
-      var ux = f.vx / sp0, uy = f.vy / sp0;
-      var sp = 237 + 16 * Math.min(1, f.t / 0.537);
-      f.t += dt; f.off += sp * dt;
-      b.dx = ux * f.off; b.dy = uy * f.off;
-      var fx = b.x + b.dx, fy = b.y + b.dy;
+      var f = b.fly;
+      f.t += dt;
+      var u = Math.min(1, f.t / f.dur), e = 1 - (1 - u) * (1 - u);
+      var nx2 = f.sx + (f.tx - f.sx) * e, ny2 = f.sy + (f.ty - f.sy) * e;
+      var vNow = Math.hypot(nx2 - f.px, ny2 - f.py) / Math.max(1e-3, dt);
+      f.px = nx2; f.py = ny2;
+      b.dx = nx2 - b.x; b.dy = ny2 - b.y;
+      var fx = nx2, fy = ny2;
       var hit = false, pr = b.parts[0].circleRadius;
       // hand over ~1.2 radii before the surface, so the blob really falls and hits
       var gap = b.r0 * 1.2;
@@ -314,11 +316,14 @@
         if (o === b || o.dead || o.fly) continue;
         if (Math.hypot(fx - o.x, fy - o.y) < o.r + b.r0 + gap) hit = true;
       }
-      if (hit || f.t > 0.95) {
+      if (hit || u >= 1) {
         this.translate(b, b.dx, b.dy);
         b.dx = 0; b.dy = 0;
-        for (k = 0; k < b.parts.length; k++) M.Body.setVelocity(b.parts[k], { x: ux * sp / 60, y: uy * sp / 60 });
-        M.Body.setVelocity(b.center, { x: ux * sp / 60, y: uy * sp / 60 });
+        var vEnd = Math.min(70, vNow);            // soft landing: no 240 u/s slam
+        var dxn = f.tx - f.sx, dyn = f.ty - f.sy, dln = Math.hypot(dxn, dyn) || 1;
+        var lvx = dxn / dln * vEnd / 60, lvy = dyn / dln * vEnd / 60;
+        for (k = 0; k < b.parts.length; k++) M.Body.setVelocity(b.parts[k], { x: lvx, y: lvy });
+        M.Body.setVelocity(b.center, { x: lvx, y: lvy });
         b.fly = null;
         this.events.push({ type: 'impact', x: b.x, y: b.y, v: b.v });
       }
@@ -361,7 +366,7 @@
     var err = (target - A) / target;
     if (err <= TUNE.pressureDeadZone) return;
     // bounded positional pressure: cannot explode, always restores the area
-    var move = Math.min(TUNE.maxPressureError, err) * 0.88;
+    var move = Math.min(TUNE.maxPressureError, err) * PRESS_GAIN;
     for (i = 0; i < n; i++) {
       p = b.parts[i];
       var dx = p.position.x - cx, dy = p.position.y - cy;
@@ -488,17 +493,27 @@
   var PERF = { board: 0, blobs: 0, step: 0, frames: 0, err: '' };
   var CORE_RATIO = null;   // null = the per-size pair from the bundle (0.72 small / 0.62 rest)
   var PASSES = true;       // positional pressure/separate passes
-  var PRESSURE = false;    // positional area restore: off. It shoved particles through the
+  var PRESSURE = true;    // positional area restore
+  var PRESS_GAIN = 1.5;    // how hard the area restore pushes (squeeze test winner)
+  var SOFT = null;         // debug override for the soft-body profile    // positional area restore: off. It shoved particles through the
                            // walls and into neighbours; the constraint ring holds area on its own
                            // (measured minArea 103% without it, 35-90% with it)
   var SEPARATE = true;     // un-nest pass
-  var SEP_K = 0.72;        // unused by the particle pass; kept for the rig
+  var SEP_K = 0.62;        // unused by the particle pass; kept for the rig
   var UNSTICK_MAX = 0.5;   // cap on how far one particle may be moved per pass
   var REPAIR = false;      // whole-body containment clamp: off. Every translate fired inside a
                            // pile and pushed blobs into each other (draw overlap 105% with it,
                            // 0% without). The walls hold the sides and the floor; the only leak is
                            // the top, which is past the danger line (game already over).
   var INK = '#111111';
+  // the real game's outline is a darker shade of the blob's own colour, not black
+  function inkFor(hex) {
+    var h = String(hex || '').replace('#', '');
+    if (h.length !== 6) return INK;
+    var r = parseInt(h.substr(0, 2), 16), g = parseInt(h.substr(2, 2), 16), b = parseInt(h.substr(4, 2), 16);
+    var k = 0.22;
+    return 'rgb(' + Math.round(r * k) + ',' + Math.round(g * k) + ',' + Math.round(b * k) + ')';
+  }
   var FACES = false;   // faces-v1 expression layer, off until the owner confirms
   var SIL_K = 0.5;          // silhouette offset as a multiple of particleRadius (owner approved 0.5)
   var CONTOUR_OFFSETS = [1, 0.72, 0.45, 0.2, 0];
@@ -738,6 +753,43 @@
     }
   }
 
+
+  // the real game draws its numbers with a squared 5x7 pixel font, not a vector mono
+  var PIX_DIGITS = {
+    '0': ['01110','10001','10011','10101','11001','10001','01110'],
+    '1': ['00100','01100','00100','00100','00100','00100','01110'],
+    '2': ['01110','10001','00001','00110','01000','10000','11111'],
+    '3': ['11111','00010','00100','00010','00001','10001','01110'],
+    '4': ['00010','00110','01010','10010','11111','00010','00010'],
+    '5': ['11111','10000','11110','00001','00001','10001','01110'],
+    '6': ['00110','01000','10000','11110','10001','10001','01110'],
+    '7': ['11111','00001','00010','00100','01000','01000','01000'],
+    '8': ['01110','10001','10001','01110','10001','10001','01110'],
+    '9': ['01110','10001','10001','01111','00001','00010','01100']
+  };
+  // text is drawn on a 5x7 grid with a 2px gap; cap height 2.2 units, like the original
+  function drawPixelNumber(g, text, cx, cy, rot, ink) {
+    var px = 2.2 / 7, adv = 7 * px;
+    var w = text.length * adv - 2 * px, x0 = cx - w / 2, y0 = cy - 3.5 * px;
+    g.save();
+    g.translate(cx, cy);
+    if (rot) g.rotate(rot);
+    g.translate(-cx, -cy);
+    g.fillStyle = ink;
+    for (var i = 0; i < text.length; i++) {
+      var rows = PIX_DIGITS[text.charAt(i)];
+      if (!rows) continue;
+      for (var r = 0; r < 7; r++) {
+        var row = rows[r];
+        for (var c = 0; c < 5; c++) {
+          if (row.charAt(c) !== '1') continue;
+          g.fillRect(x0 + i * adv + c * px, y0 + r * px, px * 1.02, px * 1.02);
+        }
+      }
+    }
+    g.restore();
+  }
+
   function drawBlob(g, b, alpha, now) {
     var fill = COLORS[b.v] || '#888';
     var r0 = b.r0 || b.r;
@@ -782,7 +834,7 @@
     g.lineJoin = 'round';
     g.lineCap = 'round';
     g.lineWidth = Math.max(0.22, Math.min(1.2, r0 * 0.034));
-    g.strokeStyle = INK;
+    g.strokeStyle = inkFor(fill);
     g.stroke();
 
     // surface highlights that follow the outline: stronger the more it is squashed
@@ -808,18 +860,22 @@
     var label = String(b.v);
     // measured on the owner's reference: the number spans about 37% of the blob width,
     // squared monospace glyphs with wide letter spacing, flat dark ink, no outline
-    var fs = r0 * (label.length >= 3 ? 0.30 : 0.34);
-    var sx = Math.max(0.86, Math.min(1.14, 1 + (m.width / (r0 * 2) - 1) * 0.34));
-    var sy = Math.max(0.86, Math.min(1.14, 1 + (m.height / (r0 * 2) - 1) * 0.34));
-    g.save();
-    g.translate(cx, cy + fry * 0.39);
-    g.scale(sx, sy);
-    g.font = '700 ' + fs.toFixed(2) + 'px "Consolas","DejaVu Sans Mono","Courier New",monospace';
-    if ('letterSpacing' in g) g.letterSpacing = (fs * 0.10).toFixed(2) + 'px';
-    g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillStyle = '#141018';
-    g.fillText(label, 0, 0);
-    g.restore();
+    var fs = 3.0;   // v8: constant, measured 2.4% of board width on the real game
+    // the number keeps a fixed size (no squash stretch) and turns with the body
+    var rot = 0;
+    if (b.parts && b.parts.length > 2 && b.center) {
+      var n0 = b.parts.length, s0 = 0, c0 = 0, cc = b.center.position;
+      for (i = 0; i < n0; i++) {
+        var q0 = b.parts[i].position;
+        var a0 = Math.atan2(q0.y - cc.y, q0.x - cc.x) - (i / n0 * Math.PI * 2);
+        s0 += Math.sin(a0); c0 += Math.cos(a0);
+      }
+      var rr0 = Math.atan2(s0, c0);
+      var sp0 = Math.hypot(b.center.velocity.x, b.center.velocity.y);
+      var kk0 = Math.max(0, Math.min(1, (sp0 - 0.15) / 0.55));
+      rot = isFinite(rr0) ? rr0 * kk0 : 0;
+    }
+    drawPixelNumber(g, label, cx, cy, rot, inkFor(fill));
   }
 
   function containerPath(g, inset) {
@@ -837,6 +893,26 @@
     g.closePath();
   }
 
+  function drawQueue(g, world, now) {
+    var r = radiusFor(world.held), y = world.holderY();
+    var q = [world.next, world.next2], x = HOLDER.x - r, i, k;
+    for (i = 0; i < q.length; i++) {
+      var rq = Math.min(4.2, Math.max(2.2, radiusFor(q[i]) * 0.85));
+      x -= (rq + 1.7);
+      if (x - rq < WALL + 1.2) break;
+      var n = 14, pts = [];
+      for (k = 0; k < n; k++) {
+        var a = k / n * Math.PI * 2;
+        pts.push({ x: x + Math.cos(a) * rq, y: y + Math.sin(a) * rq });
+      }
+      drawBlob(g, { v: q[i], r: rq, r0: rq, pts: pts, x: x, y: y, ox: x, oy: y }, 1, now);
+      x -= rq;
+    }
+  }
+
+  // the rim colour is a skin value: the owner's screenshot measures #3a3a3a for the
+  // neon skin, the video's skin paints it in its own accent (pink)
+  var FRAME = '#3a3a3a', FRAME_EDGE = '#4c4c4c';
   function drawBoard(g) {
     g.clearRect(-1, -RIM - 1, VW + 2, VH + RIM + 2);
     // top rim bar (the clamp the blob hangs from)
@@ -851,11 +927,15 @@
     grad.addColorStop(0, '#000000');
     grad.addColorStop(1, '#07070a');
     containerPath(g, 0);
+    g.fillStyle = FRAME;
+    g.fill();
+    containerPath(g, 0);
+    g.lineWidth = 0.7;
+    g.strokeStyle = FRAME_EDGE;
+    g.stroke();
+    containerPath(g, WALL);
     g.fillStyle = grad;
     g.fill();
-    g.lineWidth = 1.5;
-    g.strokeStyle = '#2f2f2a';
-    g.stroke();
   }
 
   function drawDanger(g, danger) {
@@ -911,6 +991,11 @@
       }
     }
     drawBlob(g, { v: v, r: r, pts: pts, x: HOLDER.x, y: hy, ox: HOLDER.x, oy: hy }, 1, now);
+    // the next piece wears a white ring, like the real game
+    g.beginPath();
+    for (i = 0; i < n; i++) { if (i === 0) g.moveTo(pts[i].x, pts[i].y); else g.lineTo(pts[i].x, pts[i].y); }
+    g.closePath();
+    g.lineWidth = 1.05; g.strokeStyle = '#ffffff'; g.lineJoin = 'round'; g.stroke();
   }
 
   function insideContainer(x, y, m) {
@@ -1277,6 +1362,7 @@
         ctx.stroke();
       }
       if (state === 'playing') {
+        drawQueue(ctx, world, now);
         drawHolder(ctx, world, now, aim);
         if (aim) drawAim(ctx, aim.x, aim.y, world);
       }
@@ -1303,9 +1389,13 @@
       setCore: function (v) { CORE_RATIO = v ? +v : null; return CORE_RATIO; },
       setPasses: function (on) { PASSES = !!on; return PASSES; },
       setPressure: function (on) { PRESSURE = !!on; return PRESSURE; },
+      setPressGain: function (k) { PRESS_GAIN = +k; return PRESS_GAIN; },
+      setSoft: function (e, b, ra, cr) { SOFT = (e == null) ? null : { pr: 0.18, core: 0.62, e: +e, b: +b, ra: +ra, cr: +cr }; return SOFT; },
       setSeparate: function (on) { SEPARATE = !!on; return SEPARATE; },
+      setSepK: function (k) { SEP_K = +k; return SEP_K; },
       setRepair: function (on) { REPAIR = !!on; return REPAIR; },
       setSepThreshold: function (k) { UNSTICK_MAX = +k; return UNSTICK_MAX; },
+      setIter: function (p, c) { engine.positionIterations = +p; engine.constraintIterations = +c; return [engine.positionIterations, engine.constraintIterations]; },
       setSilhouette: function (k) { SIL_K = (k === undefined || k === null) ? 1 : +k; return SIL_K; },
       parts: function (i) { var b = world.blobs[i]; if (!b) return null; return { r: b.r, x: b.x, y: b.y, pr: b.parts[0].circleRadius, cr: b.center.circleRadius, cx: b.center.position.x, cy: b.center.position.y, p: b.parts.map(function (q) { return [q.position.x, q.position.y]; }) }; },
       contour: function (i) {
