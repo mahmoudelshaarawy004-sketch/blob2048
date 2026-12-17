@@ -1,5 +1,5 @@
-/* بلوب 2048 — service worker (v2: الشبكة الأول للصفحة، والكاش للباقي) */
-var CACHE = 'blob2048-v10';
+/* بلوب 2048 — service worker (v11: الشبكة الأول لكل حاجة، والكاش وقت ما الشبكة تقع) */
+var CACHE = 'blob2048-v11';
 var ASSETS = ['./', './index.html', './app.js', './manifest.webmanifest', './icon.svg'];
 
 self.addEventListener('install', function (e) {
@@ -14,26 +14,18 @@ self.addEventListener('activate', function (e) {
 
 self.addEventListener('fetch', function (e) {
   if (e.request.method !== 'GET') return;
-  var isDoc = e.request.mode === 'navigate' || e.request.destination === 'document';
-  if (isDoc) {
-    e.respondWith(
-      fetch(e.request).then(function (res) {
+  var url = new URL(e.request.url);
+  if (url.origin !== self.location.origin) return;
+  e.respondWith(
+    fetch(e.request).then(function (res) {
+      if (res && res.status === 200 && res.type === 'basic') {
         var copy = res.clone();
         caches.open(CACHE).then(function (c) { c.put(e.request, copy); });
-        return res;
-      }).catch(function () { return caches.match('./index.html'); })
-    );
-    return;
-  }
-  e.respondWith(
-    caches.match(e.request).then(function (hit) {
-      if (hit) return hit;
-      return fetch(e.request).then(function (res) {
-        if (res && res.status === 200 && res.type === 'basic') {
-          var copy = res.clone();
-          caches.open(CACHE).then(function (c) { c.put(e.request, copy); });
-        }
-        return res;
+      }
+      return res;
+    }).catch(function () {
+      return caches.match(e.request).then(function (hit) {
+        return hit || caches.match('./index.html');
       });
     })
   );
