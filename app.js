@@ -111,7 +111,8 @@
   World.prototype.addBlob = function (x, y, v, vx, vy) {
     var lv = levelFor(v), r = lv.radius;
     var id = this.nextId++, group = -id, n = TUNE.perimeterCount;
-    var pr = r * TUNE.particleRadiusRatio;
+    var prof0 = r <= 11.2 ? 0.17 : 0.18;
+    var pr = r * prof0;
     var parts = [], i, a;
     var po = { collisionFilter: { group: group, category: 1, mask: 0xFFFFFFFF },
                friction: TUNE.friction, frictionStatic: TUNE.frictionStatic,
@@ -123,7 +124,7 @@
       M.Body.setVelocity(p, { x: (vx || 0) / 60, y: (vy || 0) / 60 });
       parts.push(p);
     }
-    var core = M.Bodies.circle(x, y, r * TUNE.coreRadiusRatio, {
+    var core = M.Bodies.circle(x, y, r * (r <= 11.2 ? 0.72 : 0.62), {
       collisionFilter: { group: group, category: 4, mask: 0xFFFFFFFF },
       friction: TUNE.friction, frictionStatic: TUNE.frictionStatic,
       frictionAir: TUNE.frictionAir, restitution: TUNE.restitution, density: 0.001, slop: 0.05 });
@@ -131,12 +132,16 @@
     M.Body.setMass(core, coreM);
     for (i = 0; i < n; i++) M.Body.setMass(parts[i], partM);
 
+    // the original's two soft-body tunings: Xr for the smallest blobs, Gd for the rest
+    var prof = r <= 11.2
+      ? { pr: 0.17, core: 0.72, e: 0.95, b: 0.80, ra: 0.42, cr: 0.10 }
+      : { pr: 0.18, core: 0.62, e: 0.595, b: 0.405, ra: 0.17, cr: 0.052 };
     var cons = [], chord = 2 * r * Math.sin(Math.PI / n), chord2 = 2 * r * Math.sin(2 * Math.PI / n);
     for (i = 0; i < n; i++) {
-      cons.push(M.Constraint.create({ bodyA: parts[i], bodyB: parts[(i + 1) % n], length: chord, stiffness: TUNE.edgeStiffness, damping: TUNE.damping }));
-      cons.push(M.Constraint.create({ bodyA: parts[i], bodyB: parts[(i + 2) % n], length: chord2, stiffness: TUNE.bendStiffness, damping: TUNE.damping }));
-      cons.push(M.Constraint.create({ bodyA: core, bodyB: parts[i], length: r, stiffness: TUNE.radialStiffness, damping: TUNE.damping }));
-      if (i < n / 2) cons.push(M.Constraint.create({ bodyA: parts[i], bodyB: parts[(i + n / 2) % n], length: 2 * r, stiffness: TUNE.crossStiffness, damping: TUNE.damping }));
+      cons.push(M.Constraint.create({ bodyA: parts[i], bodyB: parts[(i + 1) % n], length: chord, stiffness: prof.e, damping: TUNE.damping }));
+      cons.push(M.Constraint.create({ bodyA: parts[i], bodyB: parts[(i + 2) % n], length: chord2, stiffness: prof.b, damping: TUNE.damping }));
+      cons.push(M.Constraint.create({ bodyA: core, bodyB: parts[i], length: r, stiffness: prof.ra, damping: TUNE.damping }));
+      if (i < n / 2) cons.push(M.Constraint.create({ bodyA: parts[i], bodyB: parts[(i + n / 2) % n], length: 2 * r, stiffness: prof.cr, damping: TUNE.damping }));
     }
     M.Composite.add(this.mw, parts);
     M.Composite.add(this.mw, core);
@@ -180,13 +185,15 @@
     for (i = 0; i < n; i++) { p = b.parts[i].position; sx += p.x; sy += p.y; }
     b.ox = b.x; b.oy = b.y;
     b.x = sx / n; b.y = sy / n;
+    // fan triangulation about the centre: always positive, never cancels
+    // when the outline folds over itself (a signed shoelace sum would read ~0)
     var A = 0;
     for (i = 0; i < n; i++) {
       var q1 = b.parts[i].position, q2 = b.parts[(i + 1) % n].position;
-      A += q1.x * q2.y - q2.x * q1.y;
+      A += Math.abs((q1.x - b.x) * (q2.y - b.y) - (q2.x - b.x) * (q1.y - b.y)) * 0.5;
     }
-    A = Math.abs(A) * 0.5;
     b.r = Math.sqrt(A / Math.PI) || b.r0;
+    b.drawK = Math.min(1.45, Math.max(1, (b.r0 * 0.86) / Math.max(0.01, b.r)));
     if (!b.pts) b.pts = [];
     for (i = 0; i < n; i++) {
       p = b.parts[i].position;
@@ -198,71 +205,60 @@
     if (b.pop < -0.06) { b.pop = -0.06; b.popv = 0; }
   };
 
+  // move a whole blob (particles + core) without changing its shape
+  World.prototype.translate = function (b, dx, dy) {
+    var i;
+    for (i = 0; i < b.parts.length; i++) {
+      var p = b.parts[i];
+      M.Body.setPosition(p, { x: p.position.x + dx, y: p.position.y + dy });
+    }
+    M.Body.setPosition(b.center, { x: b.center.position.x + dx, y: b.center.position.y + dy });
+    b.x += dx; b.y += dy;
+  };
+
+  // a merged blob is born on top of its neighbours: push bodies apart so nothing nests
+  World.prototype.separate = function () {
+    var bs = this.blobs, n = bs.length, it, i, j;
+    for (it = 0; it < 3; it++) {
+      for (i = 0; i < n; i++) {
+        var A = bs[i];
+        if (A.dead) continue;
+        for (j = i + 1; j < n; j++) {
+          var B = bs[j];
+          if (B.dead) continue;
+          var dx = B.x - A.x, dy = B.y - A.y, d = Math.hypot(dx, dy) || 0.0001;
+          var want = (A.r + B.r) * 0.86;
+          if (d >= want) continue;
+          var push = (want - d) * 0.25, ux = dx / d, uy = dy / d;
+          this.translate(A, -ux * push, -uy * push);
+          this.translate(B, ux * push, uy * push);
+        }
+      }
+    }
+  };
+
   // keeps the shape from tearing: hard container clamp, edge-length limit, area restore
   World.prototype.repair = function (b) {
     var n = b.parts.length, i, p, pr = b.parts[0].circleRadius;
-    var baseY = FLOOR - CHAM;
     for (i = 0; i < n; i++) {
       p = b.parts[i];
       var v = p.velocity, sp = Math.hypot(v.x, v.y);
       if (sp > 12) M.Body.setVelocity(p, { x: v.x / sp * 12, y: v.y / sp * 12 });
-      var x = p.position.x, y = p.position.y;
-      var nx = Math.max(WALL + pr, Math.min(VW - WALL - pr, x));
-      var ny = Math.min(FLOOR - pr, Math.max(WALL + pr, y));
-      var d = ((nx - WALL) - (ny - baseY)) * Math.SQRT1_2;
-      if (d < pr) { nx += (pr - d) * Math.SQRT1_2; ny -= (pr - d) * Math.SQRT1_2; }
-      var d2 = (((VW - WALL) - nx) - (ny - baseY)) * Math.SQRT1_2;
-      if (d2 < pr) { nx -= (pr - d2) * Math.SQRT1_2; ny += (pr - d2) * Math.SQRT1_2; }
-      if (nx !== x || ny !== y) M.Body.setPosition(p, { x: nx, y: ny });
     }
-    // no edge may stretch past 1.6x its rest length
-    var maxLen = b.chordRest * 1.6;
+    // keep the whole body inside the box by moving it, never by squashing its points
+    var minX = 1e9, maxX = -1e9, minY = 1e9, maxY = -1e9;
     for (i = 0; i < n; i++) {
-      var a = b.parts[i], c = b.parts[(i + 1) % n];
-      var dx = c.position.x - a.position.x, dy = c.position.y - a.position.y;
-      var len = Math.hypot(dx, dy);
-      if (len > maxLen) {
-        var k = (len - maxLen) / len * 0.5;
-        M.Body.setPosition(a, { x: a.position.x + dx * k, y: a.position.y + dy * k });
-        M.Body.setPosition(c, { x: c.position.x - dx * k, y: c.position.y - dy * k });
-      }
+      p = b.parts[i].position;
+      if (p.x < minX) minX = p.x; if (p.x > maxX) maxX = p.x;
+      if (p.y < minY) minY = p.y; if (p.y > maxY) maxY = p.y;
     }
-    // no particle may stray far from its own centre (kills spikes)
-    for (i = 0; i < n; i++) {
-      var qp = b.parts[i], ddx = qp.position.x - b.x, ddy = qp.position.y - b.y;
-      var dd = Math.hypot(ddx, ddy), hi = b.r0 * 1.30, lo = b.r0 * 0.42;
-      if (dd > hi && dd > 0.001) {
-        M.Body.setPosition(qp, { x: b.x + ddx / dd * hi, y: b.y + ddy / dd * hi });
-      } else if (dd < lo && dd > 0.001) {
-        M.Body.setPosition(qp, { x: b.x + ddx / dd * lo, y: b.y + ddy / dd * lo });
-      }
-    }
+    var dx = 0, dy = 0;
+    if (minX < WALL + pr) dx = (WALL + pr) - minX;
+    if (maxX + dx > VW - WALL - pr) dx = (VW - WALL - pr) - maxX;
+    if (minY < WALL + pr) dy = (WALL + pr) - minY;
+    if (maxY + dy > FLOOR - pr) dy = (FLOOR - pr) - maxY;
+    if (dx || dy) this.translate(b, dx, dy);
     this.refresh(b);
-    // a small blob squeezed by big neighbours must not collapse into a wedge
-    var minY = 1e9, maxY = -1e9;
-    for (i = 0; i < n; i++) { var qy = b.parts[i].position.y; if (qy < minY) minY = qy; if (qy > maxY) maxY = qy; }
-    var hh = maxY - minY, want = b.r0 * 1.35;
-    if (hh < want && b.r0 > 0) {
-      var kk2 = Math.min(3, want / Math.max(0.5, hh)), cy2 = (minY + maxY) / 2;
-      for (i = 0; i < n; i++) {
-        var pp2 = b.parts[i];
-        M.Body.setPosition(pp2, { x: pp2.position.x, y: cy2 + (pp2.position.y - cy2) * kk2 });
-      }
-    }
-    this.refresh(b);
-    // if a body is crushed flat, restore it instead of leaving a ribbon
-    if (b.r * b.r * Math.PI < b.area0 * 0.68) {
-      var kk = Math.sqrt(b.area0 * 0.78 / Math.max(0.01, b.r * b.r * Math.PI));
-      var lift = Math.min(6, b.r0 * 0.5);
-      for (i = 0; i < n; i++) {
-        p = b.parts[i];
-        var px = b.x + (p.position.x - b.x) * kk;
-        var py = b.y + (p.position.y - b.y) * kk - lift;
-        M.Body.setPosition(p, { x: px, y: py });
-      }
-      M.Body.setPosition(b.center, { x: b.x, y: b.y - lift });
-      this.refresh(b);
-    }
   };
 
   World.prototype.pressure = function (b) {
@@ -277,7 +273,7 @@
     var err = (target - A) / target;
     if (err <= TUNE.pressureDeadZone) return;
     // bounded positional pressure: cannot explode, always restores the area
-    var move = Math.min(TUNE.maxPressureError, err) * 0.55;
+    var move = Math.min(TUNE.maxPressureError, err) * 0.88;
     for (i = 0; i < n; i++) {
       p = b.parts[i];
       var dx = p.position.x - cx, dy = p.position.y - cy;
@@ -295,7 +291,19 @@
       for (i = 0; i < this.blobs.length; i++) this.pressure(this.blobs[i]);
       M.Engine.update(this.engine, 1000 / 60);
       this.acc -= 1 / 60;
+      this.separate();
       for (i = 0; i < this.blobs.length; i++) this.repair(this.blobs[i]);
+      if (this.pendingRebuild && this.pendingRebuild.length) {
+        var pr = this.pendingRebuild; this.pendingRebuild = [];
+        for (i = 0; i < pr.length; i++) {
+          var rb = pr[i];
+          if (rb.dead) continue;
+          var rx2 = rb.x, ry2 = rb.y, rv = rb.v;
+          this.removeBlob(rb);
+          this.addBlob(rx2, ry2, rv);
+        }
+        this.blobs = this.blobs.filter(function (x) { return !x.dead; });
+      }
       for (i = 0; i < this.blobs.length; i++) {
         var a = this.blobs[i];
         if (a.dead) continue;
@@ -384,26 +392,26 @@
 
   function bodyPath(g, b, alpha) {
     var pts = b.pts, n = pts.length, i;
+    var k = b.drawK || 1, bx = b.x, by = b.y;
     var ox = (b.ox - b.x) * (1 - alpha), oy = (b.oy - b.y) * (1 - alpha);
     var p0 = pts[0];
     g.beginPath();
-    g.moveTo(p0.x + ox, p0.y + oy);
+    g.moveTo(bx + (p0.x - bx) * k + ox, by + (p0.y - by) * k + oy);
     for (i = 0; i < n; i++) {
       var a = pts[(i - 1 + n) % n], p1 = pts[i], p2 = pts[(i + 1) % n], p3 = pts[(i + 2) % n];
       var c1x = p1.x + (p2.x - a.x) / 6, c1y = p1.y + (p2.y - a.y) / 6;
       var c2x = p2.x - (p3.x - p1.x) / 6, c2y = p2.y - (p3.y - p1.y) / 6;
-      g.bezierCurveTo(c1x + ox, c1y + oy, c2x + ox, c2y + oy, p2.x + ox, p2.y + oy);
+      g.bezierCurveTo(bx + (c1x - bx) * k + ox, by + (c1y - by) * k + oy,
+                      bx + (c2x - bx) * k + ox, by + (c2y - by) * k + oy,
+                      bx + (p2.x - bx) * k + ox, by + (p2.y - by) * k + oy);
     }
     g.closePath();
   }
 
   function drawBlob(g, b, alpha, now) {
     var fill = COLORS[b.v] || '#888';
-    // solid core circle first: a squeezed outline can self-intersect and leave a hole
-    g.beginPath();
-    g.arc(b.x, b.y, Math.max(0.4, b.r * 0.90), 0, Math.PI * 2);
-    g.fillStyle = fill;
-    g.fill();
+    // fill the spline path and close any fold in it with a same-colour stroke:
+    // no second shape, so nothing can stick out past the outline
     bodyPath(g, b, alpha);
     g.fillStyle = fill;
     g.fill();
