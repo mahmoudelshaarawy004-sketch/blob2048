@@ -5,33 +5,45 @@
 (function (root) {
   'use strict';
 
-  var VW = 100, VH = 109;          // container units (measured 750x819 screenshot)
-  var WALL = 1.4;                  // inner wall thickness
-  var RIM = 4;                     // top rim bar height (drawn above the container)
-  var CHAM = 7;                    // 45-degree chamfer at the bottom corners
-  var DANGER_Y = 21;               // "keep below" line
-  var HOLDER = { x: VW / 2, y: 10.6 };
-  var GRAVITY = 92;
-  var REST = 0.36, FRICTION = 0.18;
-  var MAX_DRAG = 32, MIN_DRAG = 2.2;
-  var MIN_SPEED = 46, MAX_SPEED = 172;
-  var R1 = 5.4, REXP = 0.154, MAXV = 8192;
-
-  var COLORS = {
-    1: '#e8382b', 2: '#ffe94a', 4: '#63e83f', 8: '#35d6e0', 16: '#17b98a',
-    32: '#8f3fdc', 64: '#f52aa0', 128: '#f26420', 256: '#d8f52a', 512: '#28e02e',
-    1024: '#4fe3ff', 2048: '#2a43f5', 4096: '#d425f4', 8192: '#f52a68'
+  var VW = 100, VH = 113;
+  var WALL = 4;
+  var RIM = 4;
+  var CHAM = 7;
+  var FLOOR = 108;
+  var DANGER_Y = 22.2;
+  var HOLDER = { x: VW / 2, y: 11.4 };
+  var MAX_DRAG = 24, MIN_DRAG = 3, MIN_SPEED = 96, MAX_SPEED = 260;
+  var MAXV = 8192;
+  var LEVELS = [
+    { level: 1, value: 1, radius: 6, mass: 1, score: 1, weight: 30, color: '#ff3b3f' },
+    { level: 2, value: 2, radius: 7.5, mass: 1.5, score: 2, weight: 26, color: '#ffe43b' },
+    { level: 3, value: 4, radius: 9.1, mass: 2.2, score: 4, weight: 20, color: '#4aff36' },
+    { level: 4, value: 8, radius: 10.9, mass: 3.2, score: 8, weight: 12, color: '#39efd0' },
+    { level: 5, value: 16, radius: 13, mass: 4.8, score: 16, weight: 7, color: '#3b86f4' },
+    { level: 6, value: 32, radius: 15.5, mass: 7, score: 32, weight: 3, color: '#9138ed' },
+    { level: 7, value: 64, radius: 18.5, mass: 10, score: 64, weight: 1.5, color: '#ff35b4' },
+    { level: 8, value: 128, radius: 22, mass: 14, score: 128, weight: 0.5, color: '#ff743b' },
+    { level: 9, value: 256, radius: 24.5, mass: 18.5, score: 256, weight: 0, color: '#c9ff38' },
+    { level: 10, value: 512, radius: 27, mass: 24, score: 512, weight: 0, color: '#4aff36' },
+    { level: 11, value: 1024, radius: 30, mass: 31, score: 1024, weight: 0, color: '#6c46e8' },
+    { level: 12, value: 2048, radius: 33, mass: 39, score: 2048, weight: 0, color: '#2a43f5' },
+    { level: 13, value: 4096, radius: 36, mass: 48, score: 4096, weight: 0, color: '#d425f4' },
+    { level: 14, value: 8192, radius: 39, mass: 58, score: 8192, weight: 0, color: '#f52a68' }
+  ];
+  var TUNE = {
+    perimeterCount: 16, particleRadiusRatio: 0.28, coreRadiusRatio: 1.05, centerMassRatio: 0.12,
+    edgeStiffness: 0.595, bendStiffness: 0.405, radialStiffness: 0.17, crossStiffness: 0.052,
+    damping: 0.045, pressureAcceleration: 355, pressureDeadZone: 0.011, maxPressureError: 0.74,
+    friction: 0.32, frictionStatic: 0.42, frictionAir: 0.001, restitution: 0.11
   };
-  var DARK_INK = { 2: true, 256: true, 1024: true };
-  // spawn weights straight from the real game's level table
-  var SPAWN = [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
-               2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2,
-               2, 2, 2, 2, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4,
-               8, 8, 8, 8, 8, 8, 8, 8, 8, 8,
-               16, 16, 16, 16, 16, 32, 32, 32];
-
-  function radiusFor(v) { return R1 * Math.pow(v, REXP); }
-  function valueAtLevel(n) { return Math.min(MAXV, Math.pow(2, n - 1)); }
+  var COLORS = {};
+  for (var _i = 0; _i < LEVELS.length; _i++) COLORS[LEVELS[_i].value] = LEVELS[_i].color;
+  function levelFor(v) {
+    for (var i = 0; i < LEVELS.length; i++) if (LEVELS[i].value === v) return LEVELS[i];
+    return LEVELS[0];
+  }
+  function radiusFor(v) { return levelFor(v).radius; }
+  function valueAtLevel(n) { return LEVELS[Math.max(0, Math.min(LEVELS.length - 1, n - 1))].value; }
 
   function makeRng(seed) {
     var s = seed >>> 0 || 12345;
@@ -41,183 +53,261 @@
     };
   }
 
-  /* ---------------------------------------------------------------- world */
+  /* ---------------------------------------------- world (sobosuba numbers) */
+  var M = null;
+  try { if (typeof window !== 'undefined' && window.Matter) M = window.Matter; } catch (e) {}
+  if (!M) { try { if (typeof require === 'function') M = require('./matter.min.js'); } catch (e2) {} }
+
+  function powerCurve(t) {
+    var KF = [[0, 0], [0.18, 0.1], [0.5, 0.5], [0.8, 0.84], [1, 1]];
+    for (var i = 1; i < KF.length; i++) {
+      if (t > KF[i][0]) continue;
+      var a = KF[i - 1][0], b = KF[i][0], u = (t - a) / Math.max(1e-4, b - a);
+      var s = u * u * (3 - 2 * u);
+      return KF[i - 1][1] + (KF[i][1] - KF[i - 1][1]) * s;
+    }
+    return 1;
+  }
+
   function World(opts) {
     opts = opts || {};
     this.rng = makeRng(opts.seed || (Date.now() & 0xffffff));
-    this.blobs = [];
-    this.nextId = 1;
-    this.score = 0;
-    this.best = 0;
-    this.over = false;
-    this.dangerTimer = 0;
-    this.maxValue = 1;
-    this.launches = 0;
-    this.merges = 0;
-    this.held = this.pickValue();
-    this.next = this.pickValue();
-    this.time = 0;
-    this.events = [];
+    this.blobs = []; this.nextId = 1; this.score = 0; this.best = 0;
+    this.over = false; this.dangerTimer = 0; this.maxValue = 1;
+    this.launches = 0; this.merges = 0; this.time = 0; this.acc = 0;
+    this.events = []; this.shake = 0;
+    this.held = this.pickValue(); this.next = this.pickValue();
+
+    var engine = M.Engine.create();
+    engine.gravity.x = 0; engine.gravity.y = 1; engine.gravity.scale = 0.001;
+    engine.positionIterations = 6; engine.velocityIterations = 4; engine.constraintIterations = 2;
+    this.engine = engine; this.mw = engine.world;
+
+    var T = 200, IN = WALL, FL = FLOOR;
+    var wo = { isStatic: true, friction: TUNE.friction, frictionStatic: TUNE.frictionStatic,
+               restitution: TUNE.restitution, collisionFilter: { category: 2, mask: 0xFFFFFFFF } };
+    var walls = [
+      M.Bodies.rectangle(VW / 2, IN - T / 2, VW + 2 * T, T, wo),
+      M.Bodies.rectangle(VW / 2, FL + T / 2, VW + 2 * T, T, wo),
+      M.Bodies.rectangle(IN - T / 2, FL / 2, T, FL + T, wo),
+      M.Bodies.rectangle(VW - IN + T / 2, FL / 2, T, FL + T, wo)
+    ];
+    var k = Math.SQRT1_2, baseY = FL - CHAM, CT = 40, CW = 70;
+    var midL = { x: (IN + IN + CHAM) / 2, y: (baseY + FL) / 2 };
+    walls.push(M.Bodies.rectangle(midL.x - CT / 2 * k, midL.y - CT / 2 * k, CW, CT, Object.assign({}, wo, { angle: Math.PI / 4 })));
+    var midR = { x: (VW - IN - CHAM + VW - IN) / 2, y: (baseY + FL) / 2 };
+    walls.push(M.Bodies.rectangle(midR.x + CT / 2 * k, midR.y - CT / 2 * k, CW, CT, Object.assign({}, wo, { angle: -Math.PI / 4 })));
+    M.Composite.add(this.mw, walls);
   }
 
   World.prototype.pickValue = function () {
-    return SPAWN[Math.floor(this.rng() * SPAWN.length)] || 1;
+    var total = 0, i;
+    for (i = 0; i < LEVELS.length; i++) total += LEVELS[i].weight;
+    var r = this.rng() * total;
+    for (i = 0; i < LEVELS.length; i++) { r -= LEVELS[i].weight; if (r <= 0) return LEVELS[i].value; }
+    return 1;
   };
 
   World.prototype.addBlob = function (x, y, v, vx, vy) {
-    var b = {
-      id: this.nextId++, x: x, y: y, vx: vx || 0, vy: vy || 0,
-      r: radiusFor(v), v: v, seed: this.rng() * 1000, born: this.time,
-      age: 0, dead: false, sleep: 0,
-      sq: 0, sqv: 0, sqAxis: -Math.PI / 2,
-      pop: 0, popv: 0,
-      ox: x, oy: y
-    };
+    var lv = levelFor(v), r = lv.radius;
+    var id = this.nextId++, group = -id, n = TUNE.perimeterCount;
+    var pr = r * TUNE.particleRadiusRatio;
+    var parts = [], i, a;
+    var po = { collisionFilter: { group: group, category: 1, mask: 0xFFFFFFFF },
+               friction: TUNE.friction, frictionStatic: TUNE.frictionStatic,
+               frictionAir: TUNE.frictionAir, restitution: TUNE.restitution,
+               density: 0.001, slop: 0.05 };
+    for (i = 0; i < n; i++) {
+      a = i / n * Math.PI * 2;
+      var p = M.Bodies.circle(x + Math.cos(a) * r, y + Math.sin(a) * r, pr, po);
+      M.Body.setVelocity(p, { x: (vx || 0) / 60, y: (vy || 0) / 60 });
+      parts.push(p);
+    }
+    var core = M.Bodies.circle(x, y, r * TUNE.coreRadiusRatio, {
+      collisionFilter: { group: group, category: 4, mask: 0xFFFFFFFF },
+      friction: TUNE.friction, frictionStatic: TUNE.frictionStatic,
+      frictionAir: TUNE.frictionAir, restitution: TUNE.restitution, density: 0.001, slop: 0.05 });
+    var coreM = lv.mass * TUNE.centerMassRatio, partM = (lv.mass - coreM) / n;
+    M.Body.setMass(core, coreM);
+    for (i = 0; i < n; i++) M.Body.setMass(parts[i], partM);
+
+    var cons = [], chord = 2 * r * Math.sin(Math.PI / n), chord2 = 2 * r * Math.sin(2 * Math.PI / n);
+    for (i = 0; i < n; i++) {
+      cons.push(M.Constraint.create({ bodyA: parts[i], bodyB: parts[(i + 1) % n], length: chord, stiffness: TUNE.edgeStiffness, damping: TUNE.damping }));
+      cons.push(M.Constraint.create({ bodyA: parts[i], bodyB: parts[(i + 2) % n], length: chord2, stiffness: TUNE.bendStiffness, damping: TUNE.damping }));
+      cons.push(M.Constraint.create({ bodyA: core, bodyB: parts[i], length: r, stiffness: TUNE.radialStiffness, damping: TUNE.damping }));
+      if (i < n / 2) cons.push(M.Constraint.create({ bodyA: parts[i], bodyB: parts[(i + n / 2) % n], length: 2 * r, stiffness: TUNE.crossStiffness, damping: TUNE.damping }));
+    }
+    M.Composite.add(this.mw, parts);
+    M.Composite.add(this.mw, core);
+    M.Composite.add(this.mw, cons);
+
+    var b = { id: id, v: v, level: lv.level, r: r, r0: r, n: n, parts: parts, center: core, cons: cons,
+              x: x, y: y, ox: x, oy: y, age: 0, dead: false, pop: 0, popv: 0, r0: r, chordRest: chord,
+      area0: 0.5 * n * r * r * Math.sin(2 * Math.PI / n) };
     this.blobs.push(b);
     if (v > this.maxValue) this.maxValue = v;
     return b;
   };
 
-  World.prototype.holderY = function () {
-    return Math.max(HOLDER.y, WALL + radiusFor(this.held) + 1.6);
-  };
+  World.prototype.holderY = function () { return Math.max(HOLDER.y, WALL + radiusFor(this.held) + 1.5); };
 
   World.prototype.launch = function (dx, dy) {
     if (this.over) return null;
-    var len = Math.sqrt(dx * dx + dy * dy);
-    var speed;
-    if (len < MIN_DRAG) { dx = 0; dy = 1; len = 1; speed = MIN_SPEED * 0.9; }
+    var s = Math.sqrt(dx * dx + dy * dy), vx, vy;
+    if (s < MIN_DRAG) { vx = 0; vy = MIN_SPEED; }
     else {
-      var t = Math.min(1, (len - MIN_DRAG) / (MAX_DRAG - MIN_DRAG));
-      speed = MIN_SPEED + (MAX_SPEED - MIN_SPEED) * (t * t * 0.35 + t * 0.65);
+      var o = Math.max(0, Math.min(1, (Math.min(MAX_DRAG, s) - MIN_DRAG) / (MAX_DRAG - MIN_DRAG)));
+      var p = powerCurve(o);
+      var sp = (MIN_SPEED + (MAX_SPEED - MIN_SPEED) * p) * (dy < 0 ? 0.78 : 1);
+      vx = dx / s * sp; vy = dy / s * sp;
     }
-    var vx = dx / len * speed, vy = dy / len * speed;
     var b = this.addBlob(HOLDER.x, this.holderY(), this.held, vx, vy);
     this.launches++;
-    this.held = this.next;
-    this.next = this.pickValue();
+    this.held = this.next; this.next = this.pickValue();
     return b;
+  };
+
+  World.prototype.removeBlob = function (b) {
+    M.Composite.remove(this.mw, b.parts);
+    M.Composite.remove(this.mw, b.center);
+    for (var i = 0; i < b.cons.length; i++) M.Composite.remove(this.mw, b.cons[i]);
+    b.dead = true;
+  };
+
+  World.prototype.refresh = function (b) {
+    var n = b.parts.length, i, p, sx = 0, sy = 0;
+    for (i = 0; i < n; i++) { p = b.parts[i].position; sx += p.x; sy += p.y; }
+    b.ox = b.x; b.oy = b.y;
+    b.x = sx / n; b.y = sy / n;
+    var A = 0;
+    for (i = 0; i < n; i++) {
+      var q1 = b.parts[i].position, q2 = b.parts[(i + 1) % n].position;
+      A += q1.x * q2.y - q2.x * q1.y;
+    }
+    A = Math.abs(A) * 0.5;
+    b.r = Math.sqrt(A / Math.PI) || b.r0;
+    if (!b.pts) b.pts = [];
+    for (i = 0; i < n; i++) {
+      p = b.parts[i].position;
+      if (!b.pts[i]) b.pts[i] = { x: 0, y: 0 };
+      b.pts[i].x = p.x; b.pts[i].y = p.y;
+    }
+    b.popv += (-260 * b.pop - 13 * b.popv) / 60;
+    b.pop += b.popv / 60;
+    if (b.pop < -0.06) { b.pop = -0.06; b.popv = 0; }
+  };
+
+  // keeps the shape from tearing: hard container clamp, edge-length limit, area restore
+  World.prototype.repair = function (b) {
+    var n = b.parts.length, i, p, pr = b.parts[0].circleRadius;
+    var baseY = FLOOR - CHAM;
+    for (i = 0; i < n; i++) {
+      p = b.parts[i];
+      var v = p.velocity, sp = Math.hypot(v.x, v.y);
+      if (sp > 12) M.Body.setVelocity(p, { x: v.x / sp * 12, y: v.y / sp * 12 });
+      var x = p.position.x, y = p.position.y;
+      var nx = Math.max(WALL + pr, Math.min(VW - WALL - pr, x));
+      var ny = Math.min(FLOOR - pr, Math.max(WALL + pr, y));
+      var d = ((nx - WALL) - (ny - baseY)) * Math.SQRT1_2;
+      if (d < pr) { nx += (pr - d) * Math.SQRT1_2; ny -= (pr - d) * Math.SQRT1_2; }
+      var d2 = (((VW - WALL) - nx) - (ny - baseY)) * Math.SQRT1_2;
+      if (d2 < pr) { nx -= (pr - d2) * Math.SQRT1_2; ny += (pr - d2) * Math.SQRT1_2; }
+      if (nx !== x || ny !== y) M.Body.setPosition(p, { x: nx, y: ny });
+    }
+    // no edge may stretch past 1.6x its rest length
+    var maxLen = b.chordRest * 1.6;
+    for (i = 0; i < n; i++) {
+      var a = b.parts[i], c = b.parts[(i + 1) % n];
+      var dx = c.position.x - a.position.x, dy = c.position.y - a.position.y;
+      var len = Math.hypot(dx, dy);
+      if (len > maxLen) {
+        var k = (len - maxLen) / len * 0.5;
+        M.Body.setPosition(a, { x: a.position.x + dx * k, y: a.position.y + dy * k });
+        M.Body.setPosition(c, { x: c.position.x - dx * k, y: c.position.y - dy * k });
+      }
+    }
+    // no particle may stray far from its own centre (kills spikes)
+    for (i = 0; i < n; i++) {
+      var qp = b.parts[i], ddx = qp.position.x - b.x, ddy = qp.position.y - b.y;
+      var dd = Math.hypot(ddx, ddy), hi = b.r0 * 1.30, lo = b.r0 * 0.42;
+      if (dd > hi && dd > 0.001) {
+        M.Body.setPosition(qp, { x: b.x + ddx / dd * hi, y: b.y + ddy / dd * hi });
+      } else if (dd < lo && dd > 0.001) {
+        M.Body.setPosition(qp, { x: b.x + ddx / dd * lo, y: b.y + ddy / dd * lo });
+      }
+    }
+    this.refresh(b);
+    // a small blob squeezed by big neighbours must not collapse into a wedge
+    var minY = 1e9, maxY = -1e9;
+    for (i = 0; i < n; i++) { var qy = b.parts[i].position.y; if (qy < minY) minY = qy; if (qy > maxY) maxY = qy; }
+    var hh = maxY - minY, want = b.r0 * 1.35;
+    if (hh < want && b.r0 > 0) {
+      var kk2 = Math.min(3, want / Math.max(0.5, hh)), cy2 = (minY + maxY) / 2;
+      for (i = 0; i < n; i++) {
+        var pp2 = b.parts[i];
+        M.Body.setPosition(pp2, { x: pp2.position.x, y: cy2 + (pp2.position.y - cy2) * kk2 });
+      }
+    }
+    this.refresh(b);
+    // if a body is crushed flat, restore it instead of leaving a ribbon
+    if (b.r * b.r * Math.PI < b.area0 * 0.68) {
+      var kk = Math.sqrt(b.area0 * 0.78 / Math.max(0.01, b.r * b.r * Math.PI));
+      var lift = Math.min(6, b.r0 * 0.5);
+      for (i = 0; i < n; i++) {
+        p = b.parts[i];
+        var px = b.x + (p.position.x - b.x) * kk;
+        var py = b.y + (p.position.y - b.y) * kk - lift;
+        M.Body.setPosition(p, { x: px, y: py });
+      }
+      M.Body.setPosition(b.center, { x: b.x, y: b.y - lift });
+      this.refresh(b);
+    }
+  };
+
+  World.prototype.pressure = function (b) {
+    var A = 0, n = b.parts.length, i, p, q, sx = 0, sy = 0;
+    for (i = 0; i < n; i++) {
+      p = b.parts[i].position; q = b.parts[(i + 1) % n].position;
+      A += p.x * q.y - q.x * p.y; sx += p.x; sy += p.y;
+    }
+    A = Math.abs(A) * 0.5;
+    var cx = sx / n, cy = sy / n;
+    var target = b.area0 * (1 + b.pop * 0.30);
+    var err = (target - A) / target;
+    if (err <= TUNE.pressureDeadZone) return;
+    // bounded positional pressure: cannot explode, always restores the area
+    var move = Math.min(TUNE.maxPressureError, err) * 0.55;
+    for (i = 0; i < n; i++) {
+      p = b.parts[i];
+      var dx = p.position.x - cx, dy = p.position.y - cy;
+      var d = Math.hypot(dx, dy) || 0.001;
+      M.Body.translate(p, { x: dx / d * move, y: dy / d * move });
+    }
   };
 
   World.prototype.step = function (dt) {
     if (this.over) return;
-    this.time += dt;
-    var blobs = this.blobs, i, j, b;
-
-    var K_SQ = 300, C_SQ = 8.5;
-    for (i = 0; i < blobs.length; i++) {
-      b = blobs[i];
-      b.age += dt;
-      b.ox = b.x; b.oy = b.y;
-      b.vy += GRAVITY * dt;
-      b.vx *= (1 - 0.55 * dt);
-      b.x += b.vx * dt;
-      b.y += b.vy * dt;
-      b.sqv += (-K_SQ * b.sq - C_SQ * b.sqv) * dt;
-      b.sq += b.sqv * dt;
-      if (b.sq < -0.34) { b.sq = -0.34; if (b.sqv < 0) b.sqv = -b.sqv * 0.35; }
-      if (b.sq > 0.42) { b.sq = 0.42; if (b.sqv > 0) b.sqv = -b.sqv * 0.35; }
-      b.popv += (-260 * b.pop - 13 * b.popv) * dt;
-      b.pop += b.popv * dt;
-      if (b.pop < -0.06) { b.pop = -0.06; b.popv = 0; }
-      var spd = Math.hypot(b.vx, b.vy);
-      if (spd > 55 && b.sq < 0.05) b.sqAxis = Math.atan2(b.vy, b.vx);
-    }
-
-    var iters = 5;
-    for (var it = 0; it < iters; it++) {
-      for (i = 0; i < blobs.length; i++) {
-        for (j = i + 1; j < blobs.length; j++) this.resolve(blobs[i], blobs[j], it === 0);
+    this.time += dt; this.acc += dt;
+    var guard = 0;
+    while (this.acc >= 1 / 60 && guard++ < 4) {
+      var i, j;
+      for (i = 0; i < this.blobs.length; i++) this.pressure(this.blobs[i]);
+      M.Engine.update(this.engine, 1000 / 60);
+      this.acc -= 1 / 60;
+      for (i = 0; i < this.blobs.length; i++) this.repair(this.blobs[i]);
+      for (i = 0; i < this.blobs.length; i++) {
+        var a = this.blobs[i];
+        if (a.dead) continue;
+        for (j = i + 1; j < this.blobs.length; j++) {
+          var c = this.blobs[j];
+          if (c.dead || c.v !== a.v) continue;
+          var dd = Math.hypot(c.x - a.x, c.y - a.y);
+          if (dd < (a.r + c.r) * 0.96) { this.merge(a, c); break; }
+        }
       }
-      for (i = 0; i < blobs.length; i++) this.walls(blobs[i]);
-    }
-
-    // merges
-    for (i = 0; i < blobs.length; i++) {
-      var a = blobs[i];
-      if (a.dead) continue;
-      for (j = i + 1; j < blobs.length; j++) {
-        var c = blobs[j];
-        if (c.dead || c.v !== a.v) continue;
-        var dist = Math.hypot(c.x - a.x, c.y - a.y);
-        if (dist < a.r + c.r + 1.3) { this.merge(a, c); break; }
-      }
-    }
-
-    // sleep / settle
-    for (i = 0; i < blobs.length; i++) {
-      b = blobs[i];
-      if (b.dead) continue;
-      var sp = Math.hypot(b.vx, b.vy);
-      if (sp < 1.2 && b.y + b.r > VH - WALL - 0.4) b.sleep += dt; else b.sleep = 0;
-      if (b.sleep > 0.5) { b.vx *= 0.5; b.vy *= 0.5; }
-    }
-
-    this.checkDanger(dt);
-    this.blobs = this.blobs.filter(function (x) { return !x.dead; });
-  };
-
-  World.prototype.resolve = function (a, b, first) {
-    var dx = b.x - a.x, dy = b.y - a.y;
-    var d2 = dx * dx + dy * dy;
-    var rsum = a.r + b.r;
-    if (d2 >= rsum * rsum || d2 === 0) return;
-    var d = Math.sqrt(d2);
-    var overlap = rsum - d;
-    var nx = dx / d, ny = dy / d;
-    var ma = a.r * a.r, mb = b.r * b.r, tm = ma + mb;
-    var push = overlap * 0.82;
-    a.x -= nx * push * (mb / tm); a.y -= ny * push * (mb / tm);
-    b.x += nx * push * (ma / tm); b.y += ny * push * (ma / tm);
-
-    var rvx = b.vx - a.vx, rvy = b.vy - a.vy;
-    var vn = rvx * nx + rvy * ny;
-    if (vn < 0) {
-      var e = (a.v === b.v) ? 0.06 : REST;
-      var jimp = -(1 + e) * vn / (1 / ma + 1 / mb);
-      a.vx -= jimp * nx / ma; a.vy -= jimp * ny / ma;
-      b.vx += jimp * nx / mb; b.vy += jimp * ny / mb;
-      var tvx = rvx - vn * nx, tvy = rvy - vn * ny;
-      a.vx += tvx * FRICTION * (mb / tm); a.vy += tvy * FRICTION * (mb / tm);
-      b.vx -= tvx * FRICTION * (ma / tm); b.vy -= tvy * FRICTION * (ma / tm);
-      if (first && -vn > 26) {
-        var imp = Math.min(0.30, -vn / 280);
-        a.sqv += imp * 21; a.sqAxis = Math.atan2(-ny, -nx);
-        b.sqv += imp * 21; b.sqAxis = Math.atan2(ny, nx);
-      }
-    }
-  };
-
-  World.prototype.walls = function (b) {
-    var L = WALL + b.r, R = VW - WALL - b.r, F = VH - WALL - b.r;
-    if (b.x < L) { b.x = L; if (b.vx < 0) { if (b.vx < -20) { b.sqv += Math.min(0.24, -b.vx / 320) * 21; b.sqAxis = 0; } b.vx = -b.vx * REST; } }
-    if (b.x > R) { b.x = R; if (b.vx > 0) { if (b.vx > 20) { b.sqv += Math.min(0.24, b.vx / 320) * 21; b.sqAxis = 0; } b.vx = -b.vx * REST; } }
-    if (b.y > F) { b.y = F; if (b.vy > 0) { if (b.vy > 20) { b.sqv += Math.min(0.30, b.vy / 280) * 22; b.sqAxis = Math.PI / 2; } b.vy = -b.vy * REST; } b.vx *= 0.96; }
-    if (b.y < WALL + b.r) { b.y = WALL + b.r; if (b.vy < 0) { if (b.vy < -20) { b.sqv += Math.min(0.24, -b.vy / 320) * 21; b.sqAxis = Math.PI / 2; } b.vy = -b.vy * REST; } }
-
-    // 45-degree chamfered base: two diagonal walls, inward normals
-    var baseY = VH - WALL - CHAM;
-    var dL = ((b.x - WALL) - (b.y - baseY)) / Math.SQRT2;
-    if (dL < b.r) {
-      var pushL = (b.r - dL);
-      b.x += pushL * Math.SQRT1_2; b.y -= pushL * Math.SQRT1_2;
-      var vnL = (b.vx * Math.SQRT1_2 - b.vy * Math.SQRT1_2);
-      if (vnL < 0) {
-        if (vnL < -20) { b.sqv += Math.min(0.24, -vnL / 320) * 21; b.sqAxis = Math.atan2(-Math.SQRT1_2, Math.SQRT1_2); }
-        b.vx -= (1 + REST) * vnL * Math.SQRT1_2;
-        b.vy += (1 + REST) * vnL * Math.SQRT1_2;
-      }
-    }
-    var dR = (((VW - WALL) - b.x) - (b.y - baseY)) / Math.SQRT2;
-    if (dR < b.r) {
-      var pushR = (b.r - dR);
-      b.x -= pushR * Math.SQRT1_2; b.y -= pushR * Math.SQRT1_2;
-      var vnR = (-b.vx * Math.SQRT1_2 - b.vy * Math.SQRT1_2);
-      if (vnR < 0) {
-        if (vnR < -20) { b.sqv += Math.min(0.24, -vnR / 320) * 21; b.sqAxis = Math.atan2(-Math.SQRT1_2, -Math.SQRT1_2); }
-        b.vx += (1 + REST) * vnR * Math.SQRT1_2;
-        b.vy += (1 + REST) * vnR * Math.SQRT1_2;
-      }
+      this.blobs = this.blobs.filter(function (x) { return !x.dead; });
+      this.checkDanger(1 / 60);
     }
   };
 
@@ -225,16 +315,16 @@
     var nv = Math.min(MAXV, a.v * 2);
     var ma = a.r * a.r, mb = b.r * b.r, tm = ma + mb;
     var cx = (a.x * ma + b.x * mb) / tm, cy = (a.y * ma + b.y * mb) / tm;
-    var vx = (a.vx * ma + b.vx * mb) / tm, vy = (a.vy * ma + b.vy * mb) / tm;
-    a.dead = true; b.dead = true;
+    var va = a.center.velocity, vb = b.center.velocity;
+    var vx = (va.x * ma + vb.x * mb) / tm * 60, vy = (va.y * ma + vb.y * mb) / tm * 60;
+    this.removeBlob(a); this.removeBlob(b);
     this.merges++;
-    var nb = this.addBlob(cx, cy, nv, vx * 0.35, vy * 0.35);
-    nb.popv = 3.4; nb.pop = 0;
-    nb.sq = 0.26; nb.sqv = -7; nb.sqAxis = this.rng() * Math.PI;
-    if (nv >= 128) this.shake = Math.min(1, (this.shake || 0) + 0.55);
+    var nb = this.addBlob(cx, cy, nv, vx * 0.25, vy * 0.25);
+    nb.popv = 3.0; nb.pop = 0;
     this.score += nv;
     this.events.push({ type: 'merge', v: nv, x: cx, y: cy, value: nv, r: nb.r });
-    if (nv >= 64 && nv > this.bestMilestone) {
+    if (nv >= 128) this.shake = Math.min(1, (this.shake || 0) + 0.55);
+    if (nv >= 64 && nv > (this.bestMilestone || 0)) {
       this.bestMilestone = nv;
       this.events.push({ type: 'milestone', v: nv });
     }
@@ -242,11 +332,15 @@
   };
 
   World.prototype.checkDanger = function (dt) {
-    var high = false, i, b;
+    var high = false, i, k, b, p;
     for (i = 0; i < this.blobs.length; i++) {
       b = this.blobs[i];
       if (b.dead) continue;
-      if (b.y - b.r < DANGER_Y) { high = true; break; }
+      for (k = 0; k < b.parts.length; k++) {
+        p = b.parts[k];
+        if (p.position.y - p.circleRadius < DANGER_Y) { high = true; break; }
+      }
+      if (high) break;
     }
     if (high) {
       this.dangerTimer += dt;
@@ -260,7 +354,10 @@
 
   World.prototype.settleReport = function () {
     var n = 0;
-    for (var i = 0; i < this.blobs.length; i++) if (Math.hypot(this.blobs[i].vx, this.blobs[i].vy) < 3) n++;
+    for (var i = 0; i < this.blobs.length; i++) {
+      var v = this.blobs[i].center.velocity;
+      if (Math.hypot(v.x, v.y) * 60 < 3) n++;
+    }
     return { count: this.blobs.length, settled: n, score: this.score, max: this.maxValue };
   };
 
@@ -272,7 +369,7 @@
 
   var api = {
     World: World, radiusFor: radiusFor, valueAtLevel: valueAtLevel,
-    COLORS: COLORS, DARK_INK: DARK_INK, SPAWN: SPAWN,
+    COLORS: COLORS, LEVELS: LEVELS,
     VW: VW, VH: VH, HOLDER: HOLDER, DANGER_Y: DANGER_Y,
     MIN_DRAG: MIN_DRAG, MAX_DRAG: MAX_DRAG, MIN_SPEED: MIN_SPEED, MAX_SPEED: MAX_SPEED
   };
@@ -285,95 +382,47 @@
   var SEAM = 0.15;      // dark seam between two touching blobs
   var ROUND = 0.85;     // corner rounding radius of the packed shape
 
-  function clipHalf(pts, cx, cy, nx, ny, d) {
-    var out = [], i, a, b, da, db, t, n = pts.length;
-    if (n < 3) return pts;
-    for (i = 0; i < n; i++) {
-      a = pts[i]; b = pts[(i + 1) % n];
-      da = (a[0] - cx) * nx + (a[1] - cy) * ny - d;
-      db = (b[0] - cx) * nx + (b[1] - cy) * ny - d;
-      if (da <= 0) out.push(a);
-      if ((da < 0 && db > 0) || (da > 0 && db < 0)) {
-        t = da / (da - db);
-        out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
-      }
-    }
-    return out;
-  }
-
-  function blobShape(b, i, blobs, rp) {
-    var N = 20, pts = [], k, t;
-    var along = 1 - b.sq * 0.56, across = 1 + b.sq * 0.64;
-    var ca = Math.cos(b.sqAxis), sa = Math.sin(b.sqAxis);
-    var r = b.r * (1 + b.pop * 0.22);
-    var cx = rp ? rp.x : b.x, cy = rp ? rp.y : b.y;
-    for (k = 0; k < N; k++) {
-      t = k / N * Math.PI * 2;
-      var wob = 1 + 0.016 * Math.sin(3 * t + b.seed) + 0.010 * Math.sin(5 * t + b.seed * 1.7)
-                  + 0.005 * Math.sin(4 * t + b.seed * 2.3 + T * 1.6);
-      var px = Math.cos(t) * r * wob, py = Math.sin(t) * r * wob;
-      var qx = px * along, qy = py * across;
-      pts.push([cx + qx * ca - qy * sa, cy + qx * sa + qy * ca]);
-    }
-    if (blobs && rp) {
-      for (var j = 0; j < blobs.length; j++) {
-        if (j === i) continue;
-        var o = blobs[j], op = rp[j] || o;
-        var dx = op.x - cx, dy = op.y - cy;
-        var d = Math.hypot(dx, dy);
-        if (d < 0.01 || d > (b.r + o.r) * 1.75) continue;
-        var cut = (d * d + b.r * b.r - o.r * o.r) / (2 * d) - SEAM;
-        cut = Math.min(cut, d - o.r * 0.6);
-        if (cut <= 0.25) continue;
-        pts = clipHalf(pts, cx, cy, dx / d, dy / d, cut);
-        if (pts.length < 3) return [];
-      }
-    }
-    var ins = ROUND * 0.8, baseY = VH - WALL - CHAM;
-    pts = clipHalf(pts, cx, cy, -1, 0, -(WALL + ins) - (cx * -1));
-    pts = clipHalf(pts, cx, cy, 1, 0, (VW - WALL - ins) - cx);
-    pts = clipHalf(pts, cx, cy, 0, -1, cy - (WALL + ins));
-    pts = clipHalf(pts, cx, cy, 0, 1, (VH - WALL - ins) - cy);
-    var n1x = -Math.SQRT1_2, n1y = Math.SQRT1_2;
-    pts = clipHalf(pts, cx, cy, n1x, n1y, ((baseY - WALL) * Math.SQRT1_2 - ins) - (cx * n1x + cy * n1y));
-    var n2x = Math.SQRT1_2, n2y = Math.SQRT1_2;
-    pts = clipHalf(pts, cx, cy, n2x, n2y, (((VW - WALL) + baseY) * Math.SQRT1_2 - ins) - (cx * n2x + cy * n2y));
-    return pts;
-  }
-
-  function drawShape(g, pts, fill) {
-    if (!pts || pts.length < 3) return;
+  function bodyPath(g, b, alpha) {
+    var pts = b.pts, n = pts.length, i;
+    var ox = (b.ox - b.x) * (1 - alpha), oy = (b.oy - b.y) * (1 - alpha);
+    var p0 = pts[0];
     g.beginPath();
-    g.moveTo(pts[0][0], pts[0][1]);
-    for (var i = 1; i < pts.length; i++) g.lineTo(pts[i][0], pts[i][1]);
+    g.moveTo(p0.x + ox, p0.y + oy);
+    for (i = 0; i < n; i++) {
+      var a = pts[(i - 1 + n) % n], p1 = pts[i], p2 = pts[(i + 1) % n], p3 = pts[(i + 2) % n];
+      var c1x = p1.x + (p2.x - a.x) / 6, c1y = p1.y + (p2.y - a.y) / 6;
+      var c2x = p2.x - (p3.x - p1.x) / 6, c2y = p2.y - (p3.y - p1.y) / 6;
+      g.bezierCurveTo(c1x + ox, c1y + oy, c2x + ox, c2y + oy, p2.x + ox, p2.y + oy);
+    }
     g.closePath();
-    g.lineJoin = 'round'; g.lineCap = 'round'; g.miterLimit = 2;
-    g.lineWidth = ROUND * 2 + 0.20;
-    g.strokeStyle = 'rgba(4,3,6,0.96)';
-    g.stroke();
-    g.lineWidth = ROUND * 2;
-    g.strokeStyle = fill;
-    g.stroke();
+  }
+
+  function drawBlob(g, b, alpha, now) {
+    var fill = COLORS[b.v] || '#888';
+    // solid core circle first: a squeezed outline can self-intersect and leave a hole
+    g.beginPath();
+    g.arc(b.x, b.y, Math.max(0.4, b.r * 0.90), 0, Math.PI * 2);
     g.fillStyle = fill;
     g.fill();
-  }
-
-  function drawBlob(g, b, i, blobs, rp, now) {
-    var pts = blobShape(b, i, blobs, rp);
-    if (pts.length < 3) return;
-    var fill = COLORS[b.v] || '#888';
-    drawShape(g, pts, fill);
-    var cx = rp ? rp.x : b.x, cy = rp ? rp.y : b.y;
+    bodyPath(g, b, alpha);
+    g.fillStyle = fill;
+    g.fill();
+    g.lineWidth = 0.30;
+    g.lineJoin = 'round';
+    g.strokeStyle = 'rgba(4,3,6,0.92)';
+    g.stroke();
     g.save();
+    bodyPath(g, b, alpha);
+    g.clip();
     g.beginPath();
-    g.ellipse(cx - b.r * 0.26, cy - b.r * 0.32, b.r * 0.30, b.r * 0.18, -0.6, 0, Math.PI * 2);
-    g.fillStyle = 'rgba(255,255,255,0.20)';
+    g.ellipse(b.x - b.r * 0.28, b.y - b.r * 0.34, b.r * 0.36, b.r * 0.20, -0.6, 0, Math.PI * 2);
+    g.fillStyle = 'rgba(255,255,255,0.17)';
     g.fill();
     g.restore();
     var label = String(b.v);
     var fs = b.r * (label.length <= 1 ? 1.30 : label.length === 2 ? 1.12 : label.length === 3 ? 0.86 : 0.66);
     g.save();
-    g.translate(cx, cy + b.r * 0.02);
+    g.translate(b.x, b.y + b.r * 0.02);
     g.font = '800 ' + fs.toFixed(2) + 'px "Baloo Bhaijaan 2","Cairo",system-ui,sans-serif';
     g.textAlign = 'center'; g.textBaseline = 'middle';
     g.fillStyle = (b.v === 2048 || b.v === 4096) ? 'rgba(255,255,255,0.95)' : 'rgba(14,8,20,0.90)';
@@ -448,17 +497,28 @@
   }
 
   function drawHolder(g, world, now, aim) {
-    var v = world.held;
-    var hy = world.holderY();
-    var b = { x: HOLDER.x, y: hy, r: radiusFor(v), v: v, seed: 7.3, vx: 0, vy: 0, sq: 0, sqAxis: 0, pop: 0 };
+    var v = world.held, hy = world.holderY(), r = radiusFor(v);
+    var n = Math.max(12, Math.min(20, Math.round(11 + r * 0.9)));
+    var pts = [], i;
+    for (i = 0; i < n; i++) {
+      var a = i / n * Math.PI * 2;
+      pts.push({ x: HOLDER.x + Math.cos(a) * r, y: hy + Math.sin(a) * r });
+    }
     if (aim) {
       var dx = aim.x - HOLDER.x, dy = aim.y - hy, len = Math.hypot(dx, dy);
       if (len > 2) {
-        b.sqAxis = Math.atan2(dy, dx);
-        b.sq = -Math.min(0.55, (len - MIN_DRAG) / (MAX_DRAG - MIN_DRAG)) * 0.34;
+        var st = Math.min(0.5, (len - MIN_DRAG) / (MAX_DRAG - MIN_DRAG)) * 0.28;
+        var ang = Math.atan2(dy, dx), ca = Math.cos(ang), sa = Math.sin(ang);
+        for (i = 0; i < n; i++) {
+          var qx = pts[i].x - HOLDER.x, qy = pts[i].y - hy;
+          var lx = qx * ca + qy * sa, ly = -qx * sa + qy * ca;
+          lx *= (1 + st); ly *= (1 - st * 0.62);
+          pts[i].x = HOLDER.x + lx * ca - ly * sa;
+          pts[i].y = hy + lx * sa + ly * ca;
+        }
       }
     }
-    drawBlob(g, b, -1, null, { x: b.x, y: b.y }, now);
+    drawBlob(g, { v: v, r: r, pts: pts, x: HOLDER.x, y: hy, ox: HOLDER.x, oy: hy }, 1, now);
   }
 
   function insideContainer(x, y, m) {
@@ -762,7 +822,7 @@
       ctx.save();
       containerPath(ctx, 0.2);
       ctx.clip();
-      for (bi = 0; bi < world.blobs.length; bi++) drawBlob(ctx, world.blobs[bi], bi, world.blobs, rp[bi], now);
+      for (bi = 0; bi < world.blobs.length; bi++) drawBlob(ctx, world.blobs[bi], alpha, now);
       for (var di = elDrops.length - 1; di >= 0; di--) {
         var dr = elDrops[di];
         dr.t += dt;
@@ -803,7 +863,7 @@
       ff: function (sec) { var n = Math.round(sec * 120); for (var i = 0; i < n; i++) world.step(1 / 120); setHud(); },
       shape: function (i) {
         var b = world.blobs[i];
-        return blobShape(b, i, world.blobs, { x: b.x, y: b.y });
+        return b.pts.map(function (p) { return [+p.x.toFixed(2), +p.y.toFixed(2)]; });
       },
       freeze: function (on) { state = on ? 'paused' : 'playing'; last = performance.now(); },
       hud: function () { return { score: world.score, best: world.best, next: world.next, held: world.held, max: world.maxValue, blobs: world.blobs.length, over: world.over, state: state }; }
