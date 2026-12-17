@@ -274,7 +274,9 @@
           var dx = B.x - A.x, dy = B.y - A.y, d = Math.hypot(dx, dy) || 0.0001;
           // small blobs keep the old gap (they nest through each other otherwise);
           // big ones are allowed to press so the pile squeezes like the original
-          var sk = (A.r < 11.2 || B.r < 11.2) ? 0.72 : SEP_K;
+          var rmin = Math.min(A.r, B.r), rmax = Math.max(A.r, B.r);
+          // a small blob may not slide under a much bigger one (that is what showed as a sliver)
+          var sk = (rmax > rmin * 1.6) ? 0.88 : ((A.r < 11.2 || B.r < 11.2) ? 0.72 : SEP_K);
           var want = (A.r + B.r) * sk;
           if (d >= want) continue;
           var push = (want - d) * 0.25, ux = dx / d, uy = dy / d;
@@ -328,6 +330,44 @@
         this.events.push({ type: 'impact', x: b.x, y: b.y, v: b.v });
       }
     }
+  };
+
+  // v9: no blob may be crushed flatter than the original's worst case (0.63),
+  // and nothing may be left sticking out of the playfield as a sliver
+  var MIN_ASP = 0.62, MAX_ASP = 1.60;
+  World.prototype.guard = function (b) {
+    if (b.dead || b.fly || !b.parts || !b.parts.length) return;
+    var n = b.parts.length, i, p, pr = b.parts[0].circleRadius;
+    var minX = 1e9, maxX = -1e9, minY = 1e9, maxY = -1e9;
+    for (i = 0; i < n; i++) { p = b.parts[i].position;
+      if (p.x < minX) minX = p.x; if (p.x > maxX) maxX = p.x;
+      if (p.y < minY) minY = p.y; if (p.y > maxY) maxY = p.y; }
+    var w = Math.max(0.001, maxX - minX), h = Math.max(0.001, maxY - minY);
+    var cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
+    var k = 0, axis = 1;
+    if (h / w < MIN_ASP) { k = (MIN_ASP * w - h) * 0.5; axis = 1; }
+    else if (h / w > MAX_ASP) { k = (h / MAX_ASP - w) * 0.5; axis = 0; }
+    if (k > 0.002) {
+      var half = (axis ? h : w) * 0.5 + 0.001;
+      for (i = 0; i < n; i++) {
+        p = b.parts[i];
+        var d = axis ? (p.position.y - cy) : (p.position.x - cx);
+        var f = Math.min(1, Math.abs(d) / half);
+        var mv = k * f;
+        if (mv <= 0) continue;
+        var sgn = d >= 0 ? 1 : -1;
+        if (axis) M.Body.translate(p, { x: 0, y: sgn * mv }); else M.Body.translate(p, { x: sgn * mv, y: 0 });
+      }
+    }
+    for (i = 0; i < n; i++) {
+      p = b.parts[i].position;
+      var dx = 0, dy = 0;
+      if (p.x - pr < WALL) dx = (WALL + pr) - p.x;
+      else if (p.x + pr > VW - WALL) dx = (VW - WALL - pr) - p.x;
+      if (p.y + pr > FLOOR) dy = (FLOOR - pr) - p.y;
+      if (dx || dy) M.Body.translate(b.parts[i], { x: dx, y: dy });
+    }
+    this.refresh(b);
   };
 
   World.prototype.repair = function (b) {
@@ -386,7 +426,7 @@
       M.Engine.update(this.engine, 1000 / 60);
       this.acc -= 1 / 60;
       if (SEPARATE) this.separate();   // measured better than the particle pass, see notes
-      for (i = 0; i < this.blobs.length; i++) this.repair(this.blobs[i]);
+      for (i = 0; i < this.blobs.length; i++) { this.guard(this.blobs[i]); this.repair(this.blobs[i]); }
       if (this.pendingRebuild && this.pendingRebuild.length) {
         var pr = this.pendingRebuild; this.pendingRebuild = [];
         for (i = 0; i < pr.length; i++) {
